@@ -7,7 +7,7 @@ Dashboard local (réseau maison uniquement) et chaîne nocturne qui **enrichit l
 | Champ | Valeur |
 | --- | --- |
 | État | actif |
-| Phase | 1.0 — socle + test mesuré du panel |
+| Phase | 1.1 — socle déployé sur Unraid + test mesuré du panel |
 | Prochaine étape | Étape 2 — catalogue panel, TMDB et plan du dimanche |
 | Mise à jour | 2026-12-26 |
 
@@ -59,9 +59,10 @@ Navigateur (PC/tablette, réseau local) ──HTTP──► Unraid  http://<IP U
 
 | Élément | Valeur |
 | --- | --- |
-| Hôte | Unraid — nom/IP **À CONFIRMER** |
-| Processus | `python -m app` (serveur web FastAPI + chef d'orchestre à l'étapes 2/3/5) |
-| Port en écoute | conteneur `8080` → `http://<IP Unraid>:8080`, réseau local seulement, pas de SSL, pas de mot de passe |
+| Hôte | Unraid « tower » — `192.168.0.2` (mesuré le 2026-12-26) |
+| Conteneur | `xnight-v3`, image publique `ghcr.io/shtroumf/xnight-v3:latest`, créé via l'API Docker de l'Unraid |
+| Processus | `python -m app` (serveur web FastAPI + chef d'orchestre aux étapes 2/3/5) |
+| Port en écoute | conteneur `8080` → `http://192.168.0.2:8080`, réseau local seulement, pas de SSL, pas de mot de passe |
 | Technos | Python 3.12, FastAPI/uvicorn, SQLite, ffmpeg/ffprobe, mkvmerge (mkvtoolnix), faster-whisper (CPU, pas de GPU) |
 | Dossier d'état | `STATE_DIR` = `/mnt/cache/Dockers/appdata/xnight-v3` → `/data` (SQLite, logs, modèles) |
 | Travail | `WORK_DIR` (séparé, configuré par toi dans Dynamix) → `/work` |
@@ -107,7 +108,7 @@ Voir [unraid/xnight-v3.xml](unraid/xnight-v3.xml). **Aucune valeur secrète n'es
 
 | Étape | Contenu | Statut |
 | --- | --- | --- |
-| 0 | Socle : dépôt GitHub, schéma SQLite, dashboard deux onglets, schéma vivant, polling 3 s actif seulement quand l'onglet est visible et a le focus, Dockerfile + template Dynamix | **fait** (image Docker non construite localement : **À CONFIRMER** sur l'Unraid) |
+| 0 | Socle : dépôt GitHub, schéma SQLite, dashboard deux onglets, schéma vivant, polling 3 s actif seulement quand l'onglet est visible et a le focus, Dockerfile + template Dynamix | **fait et déployé** sur l'Unraid (`http://192.168.0.2:8080`, `/healthz` 200, dashboard vérifié ; outillage conteneur vérifié : ffmpeg 7.1.6, mkvmerge v92.0, faster-whisper 1.2.1) |
 | 1 | Test mesuré d'un flux réel | **fait sur le flux fourni** (voir [docs/TEST-MESURE-STEP1.md](docs/TEST-MESURE-STEP1.md)) ; écoute mesurée sur le PC local, **à reconfirmer sur le Ryzen 7 3800X** dans le conteneur |
 | 2 | Catalogue, TMDB, plan du dimanche complet | à faire |
 | 3 | Chaîne de nuit complète | à faire |
@@ -124,6 +125,23 @@ Flux testé : *Coyote vs Acme*, lien déclaré français. Rapport complet : [doc
 - **Extraction de 3 × 30 s** (5 min, 45 min, 1 h 15) sans tout télécharger : OK, ~734 Ko par extrait, 23,9–27,2 s par extrait lors de ce passage réseau (7,5–9 s lors d'un essai précédent : variable).
 - **Écoute locale** (faster-whisper `small`, int8, CPU du PC DELL-Salon, 8 threads) : extrait 45 min → **français, confiance 0,9818** ; extraits 5 min et 1 h 15 → aucun dialogue exploitable (musique/ambiance ; VAD vide). Avec la **règle C**, il faudrait tester 2 endroits de plus : le test valide le besoin de la règle. Durée de transcription : 2,0–5,3 s pour 30 s d'audio (PC local, **pas** le 3800X).
 - **Conséquence** : le panel fournit au moins un flux français qui avance et dont la langue est prouvable ; l'absence de sous-titres et de VO sur ce flux confirme que ces éléments devront être cherchés dans d'autres déclinaisons (assemblage) ou rester signalés.
+
+## Déploiement sur l'Unraid (fait le 2026-12-26)
+
+- Image construite par GitHub Actions (`.github/workflows/docker-publish.yml`) et publiée en public sur `ghcr.io/shtroumf/xnight-v3:latest`.
+- Template Dynamix installé sur la clé : `/boot/config/plugins/dockerMan/templates-user/my-xnight-v3.xml`.
+- Conteneur `xnight-v3` créé et démarré par `scripts/unraid_deploy.py` (API Docker de l'Unraid `http://192.168.0.2:2375`) : port hôte `8080`, volume d'état `/mnt/cache/Dockers/appdata/xnight-v3 → /data`, `/mnt/user/DATA/Videos/xnight-work → /work` (dossier créé), `/mnt/user/DATA/Videos/delme → /delme`, `Movies`/`Anime` montés.
+- **Secrets et `PLEX_URL` sont vides** dans le conteneur créé par l'API (aucun secret dans le dépôt ni dans le script). Ils se saisissent dans **Unraid → Docker → xnight-v3 → Edit** (template `xnight-v3`), puis **Apply**.
+
+Commandes d'exploitation (sans secret) :
+
+```powershell
+.\.venv\Scripts\python.exe scripts\unraid_deploy.py status
+.\.venv\Scripts\python.exe scripts\unraid_deploy.py logs --tail 50
+.\.venv\Scripts\python.exe scripts\unraid_deploy.py pull
+.\.venv\Scripts\python.exe scripts\unraid_deploy.py restart
+.\.venv\Scripts\python.exe scripts\unraid_deploy.py health
+```
 
 ## Lancer en développement (local)
 

@@ -38,10 +38,12 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 
 | Élément | Valeur |
 | --- | --- |
-| Hôte d'exécution | Unraid — nom/IP **À CONFIRMER** |
-| Conteneur | Docker `xnight-v3`, réseau `bridge`, non privilégié |
+| Hôte d'exécution | Unraid « tower » — `192.168.0.2` (mesuré le 2026-12-26) |
+| Conteneur | Docker `xnight-v3`, image publique `ghcr.io/shtroumf/xnight-v3:latest`, réseau `bridge`, non privilégié |
 | Processus | `python -m app` (uvicorn/FastAPI) ; le chef d'orchestre sera un thread/processus du même conteneur (étapes 2–5) |
-| Port | conteneur `8080/tcp` → port publié choisi dans le template ; HTTP, **pas de SSL**, pas de mot de passe, réseau local uniquement |
+| Port | conteneur `8080/tcp` → hôte `8080` : `http://192.168.0.2:8080`, HTTP, **pas de SSL**, pas de mot de passe, réseau local uniquement |
+| API Docker Unraid | `http://192.168.0.2:2375` (utilisée par `scripts/unraid_deploy.py` ; exec refusé par le proxy : 403) |
+| Template Dynamix | clé USB `/boot/config/plugins/dockerMan/templates-user/my-xnight-v3.xml` (installé) |
 | Volume état | `STATE_DIR` (conteneur `/data`) ← `/mnt/cache/Dockers/appdata/xnight-v3` |
 | Volume travail | `WORK_DIR` (conteneur `/work`) ← dossier distinct configuré par l'utilisateur |
 | `delme/` | `/delme` ← `/mnt/user/DATA/Videos/delme` |
