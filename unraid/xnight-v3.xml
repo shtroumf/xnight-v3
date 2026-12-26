@@ -37,7 +37,7 @@
   <Config Name="RANDOM_DELAY_MIN" Target="RANDOM_DELAY_MIN" Default="2" Mode="" Description="Délai aléatoire minimal entre deux ouvertures de flux, en minutes." Type="Variable" Display="always" Required="true" Mask="false">2</Config>
   <Config Name="RANDOM_DELAY_MAX" Target="RANDOM_DELAY_MAX" Default="15" Mode="" Description="Délai aléatoire maximal entre deux ouvertures de flux, en minutes." Type="Variable" Display="always" Required="true" Mask="false">15</Config>
   <Config Name="WEB_PORT" Target="WEB_PORT" Default="8080" Mode="" Description="Port interne du serveur web. Laisser 8080 sauf si le port cible ci-dessus change." Type="Variable" Display="advanced" Required="true" Mask="false">8080</Config>
-  <Config Name="PLEX_URL" Target="PLEX_URL" Default="" Mode="" Description="Adresse locale de Plex (ex. http://192.168.0.x:32400)." Type="Variable" Display="always" Required="true" Mask="false">http://192.168.0.0:32400</Config>
+  <Config Name="PLEX_URL" Target="PLEX_URL" Default="" Mode="" Description="Adresse locale de Plex (ex. http://192.168.0.x:32400). À renseigner." Type="Variable" Display="always" Required="true" Mask="false"></Config>
   <Config Name="TZ" Target="TZ" Default="America/Toronto" Mode="" Description="Fuseau horaire pour les fenêtres planifiées (ex. America/Toronto)." Type="Variable" Display="always" Required="true" Mask="false">America/Toronto</Config>
 
   <Config Name="TMDB_API_KEY" Target="TMDB_API_KEY" Default="" Mode="" Description="Clé API v3 TMDB (secret — masqué)." Type="Variable" Display="always" Required="true" Mask="true"></Config>
