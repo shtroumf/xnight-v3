@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>xnight-v3</Name>
+  <Repository>ghcr.io/shtroumf/xnight-v3:latest</Repository>
+  <Registry>https://ghcr.io/</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/shtroumf/xnight-v3/issues</Support>
+  <Project>https://github.com/shtroumf/xnight-v3</Project>
+  <Overview>xnight-v3 — dashboard local et chaîne nocturne : acquisition de films (plan du dimanche, nuit 01:00) et reprise de la bibliothèque Plex. Réseau local uniquement, sans mot de passe. Aucun secret dans ce fichier : les valeurs sensibles se saisissent dans ce template Dynamix (champs masqués).</Overview>
+  <Category>Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/shtroumf/xnight-v3/main/unraid/xnight-v3.xml</TemplateURL>
+  <Icon/>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+
+  <Config Name="Port web (réseau local seulement, HTTP sans SSL)" Target="8080" Default="8080" Mode="tcp" Description="Port du dashboard sur l'IP de l'Unraid. HTTP simple, réseau local uniquement." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+
+  <Config Name="STATE_DIR — état (SQLite + logs + modèles)" Target="/data" Default="/mnt/cache/Dockers/appdata/xnight-v3" Mode="rw" Description="Dossier persistant : state.db, logs/, modèles d'écoute." Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/Dockers/appdata/xnight-v3</Config>
+  <Config Name="WORK_DIR — fichiers de travail" Target="/work" Default="/mnt/user/DATA/Videos/xnight-work" Mode="rw" Description="Téléchargements en cours, extraits, fusion. Doit être différent de STATE_DIR. À adapter à ton arborescence." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/DATA/Videos/xnight-work</Config>
+  <Config Name="DELME_DIR — remplacements et échecs" Target="/delme" Default="/mnt/user/DATA/Videos/delme" Mode="rw" Description="Racine delme/ (remplaces/ et echecs/), hors des dossiers scannés par Plex." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/DATA/Videos/delme</Config>
+  <Config Name="PLEX_MOVIES_DIR — films" Target="/media/movies" Default="/mnt/user/DATA/Videos/Movies" Mode="rw" Description="Dossier Plex des films tournés en vrai." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/DATA/Videos/Movies</Config>
+  <Config Name="PLEX_ANIME_DIR — animation" Target="/media/anime" Default="/mnt/user/DATA/Videos/Anime" Mode="rw" Description="Dossier Plex de tous les films d'animation (japonais et occidental)." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/DATA/Videos/Anime</Config>
+
+  <Config Name="MIN_FREE_GB" Target="MIN_FREE_GB" Default="20" Mode="" Description="Espace libre minimal (Go) dans WORK_DIR avant de télécharger. Sinon échec propre expliqué." Type="Variable" Display="always" Required="true" Mask="false">20</Config>
+  <Config Name="SUNDAY_START" Target="SUNDAY_START" Default="22:00" Mode="" Description="Début de la fenêtre des travaux du dimanche (HH:MM)." Type="Variable" Display="always" Required="true" Mask="false">22:00</Config>
+  <Config Name="SUNDAY_END" Target="SUNDAY_END" Default="00:55" Mode="" Description="Fin de la fenêtre du dimanche (HH:MM) ; le plan est figé à cette heure." Type="Variable" Display="always" Required="true" Mask="false">00:55</Config>
+  <Config Name="NIGHT_TIME" Target="NIGHT_TIME" Default="01:00" Mode="" Description="Heure de la nuit quotidienne (HH:MM)." Type="Variable" Display="always" Required="true" Mask="false">01:00</Config>
+  <Config Name="RANDOM_DELAY_MIN" Target="RANDOM_DELAY_MIN" Default="2" Mode="" Description="Délai aléatoire minimal entre deux ouvertures de flux, en minutes." Type="Variable" Display="always" Required="true" Mask="false">2</Config>
+  <Config Name="RANDOM_DELAY_MAX" Target="RANDOM_DELAY_MAX" Default="15" Mode="" Description="Délai aléatoire maximal entre deux ouvertures de flux, en minutes." Type="Variable" Display="always" Required="true" Mask="false">15</Config>
+  <Config Name="WEB_PORT" Target="WEB_PORT" Default="8080" Mode="" Description="Port interne du serveur web. Laisser 8080 sauf si le port cible ci-dessus change." Type="Variable" Display="advanced" Required="true" Mask="false">8080</Config>
+  <Config Name="PLEX_URL" Target="PLEX_URL" Default="" Mode="" Description="Adresse locale de Plex (ex. http://192.168.0.x:32400)." Type="Variable" Display="always" Required="true" Mask="false">http://192.168.0.0:32400</Config>
+  <Config Name="TZ" Target="TZ" Default="America/Toronto" Mode="" Description="Fuseau horaire pour les fenêtres planifiées (ex. America/Toronto)." Type="Variable" Display="always" Required="true" Mask="false">America/Toronto</Config>
+
+  <Config Name="TMDB_API_KEY" Target="TMDB_API_KEY" Default="" Mode="" Description="Clé API v3 TMDB (secret — masqué)." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="PLEX_TOKEN" Target="PLEX_TOKEN" Default="" Mode="" Description="Jeton Plex pour la recherche en lecture (secret — masqué)." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="PANEL_ACCOUNT_USER" Target="PANEL_ACCOUNT_USER" Default="" Mode="" Description="Identifiant du panneau de contrôle iptvv.ca (secret — masqué)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="PANEL_ACCOUNT_PASS" Target="PANEL_ACCOUNT_PASS" Default="" Mode="" Description="Mot de passe du panneau de contrôle iptvv.ca (secret — masqué)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="PANEL_STREAM_USER" Target="PANEL_STREAM_USER" Default="" Mode="" Description="Identifiant des flux vidéo du panel (secret — masqué)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="PANEL_STREAM_PASS" Target="PANEL_STREAM_PASS" Default="" Mode="" Description="Mot de passe des flux vidéo du panel (secret — masqué)." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+</Container>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>xnight-v3</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>xnight<span>-v3</span></h1>
+        <p class="subtitle">Acquisition nocturne &amp; reprise de la bibliothèque Plex</p>
+      </div>
+    </div>
+    <div class="live-chip" id="live-chip" data-mode="paused">
+      <span class="live-dot"></span>
+      <span id="live-text">Connexion…</span>
+    </div>
+  </header>
+
+  <div id="ip-alert" class="alert-banner hidden" role="alert"></div>
+
+  <nav class="tabs" role="tablist" aria-label="Sections du dashboard">
+    <button class="tab active" id="tab-acquisition" role="tab" aria-selected="true" aria-controls="panel-acquisition" data-tab="acquisition">Acquisition</button>
+    <button class="tab" id="tab-reprise" role="tab" aria-selected="false" aria-controls="panel-reprise" data-tab="reprise">Reprise Plex</button>
+  </nav>
+
+  <main>
+    <section id="panel-acquisition" class="tab-panel" role="tabpanel" aria-labelledby="tab-acquisition">
+      <section class="card schema-card">
+        <div class="card-head">
+          <div>
+            <h2>Schéma de l'architecture — en direct</h2>
+            <p class="muted">Un carré s'illumine quand son module travaille réellement. Les états viennent de la base d'état, pas du navigateur.</p>
+          </div>
+          <div class="updated" id="updated-at">—</div>
+        </div>
+        <div id="schema" class="schema" aria-live="polite"></div>
+        <div class="legend">
+          <span class="legend-item"><i class="swatch idle"></i>repos</span>
+          <span class="legend-item"><i class="swatch working"></i>travaille</span>
+          <span class="legend-item"><i class="swatch waiting"></i>en attente</span>
+          <span class="legend-item"><i class="swatch error"></i>échec</span>
+        </div>
+      </section>
+
+      <div class="grid-2">
+        <section class="card">
+          <h2>Activité en cours</h2>
+          <div id="current-activity" class="muted">Rien ne tourne en ce moment.</div>
+        </section>
+
+        <section class="card">
+          <h2>Souhaits</h2>
+          <p class="muted" id="wishes-empty">Aucun souhait pour l'instant.</p>
+          <ul id="wishes-list" class="plain-list"></ul>
+        </section>
+      </div>
+
+      <section class="card">
+        <h2>Prochains jours du plan</h2>
+        <div id="plan" class="empty-block">Le plan de la semaine apparaîtra ici à l'étape 2 (dimanche 22:00 → 00:55).</div>
+      </section>
+
+      <section class="card">
+        <h2>Dernières nuits et raisons</h2>
+        <div id="last-nights" class="empty-block">L'historique des nuits apparaîtra ici à l'étape 3 (chaque nuit à 01:00).</div>
+      </section>
+    </section>
+
+    <section id="panel-reprise" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-reprise">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>Reprise de la bibliothèque Plex</h2>
+            <p class="muted">« Profiter de la bibliothèque du panel pour améliorer MA bibliothèque Plex. » Rien ne tourne en fond : l'inspection ne démarre que lorsque tu cliques.</p>
+          </div>
+          <button class="btn primary" id="inspect-btn" disabled title="Disponible à l'étape 4">Inspecter</button>
+        </div>
+        <div class="empty-block">
+          L'inspection Plex (métadonnées Plex comparées au catalogue du panel) et les gestes de greffe,
+          d'assemblage et de renommage seront disponibles à l'étape 4.
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Réseau local uniquement — pas de mot de passe (les liens du catalogue sont privés).</span>
+    <span id="version"></span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

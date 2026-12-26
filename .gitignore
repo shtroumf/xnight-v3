@@ -1,0 +1,16 @@
+# Environnements locaux
+.venv/
+var/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Secrets et fichiers de test locaux
+.env
+.env.*
+*.secret
+xnight-test-stream.txt
+
+# Rapports temporaires
+*.tmp

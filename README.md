@@ -1,0 +1,149 @@
+# xnight-v3
+
+Dashboard local (réseau maison uniquement) et chaîne nocturne qui **enrichit la bibliothèque Plex** avec de bons films en français issus d'un panel IPTV, et qui **répare à la demande** les films déjà présents.
+
+## État
+
+| Champ | Valeur |
+| --- | --- |
+| État | actif |
+| Phase | 1.0 — socle + test mesuré du panel |
+| Prochaine étape | Étape 2 — catalogue panel, TMDB et plan du dimanche |
+| Mise à jour | 2026-12-26 |
+
+## Ce que fait le projet
+
+Un conteneur Docker unique sur l'Unraid, **Python** partout, interface **HTML + JavaScript** sans compilation, **SQLite** pour l'état. Aucune ligne de commande pour l'utilisateur. Secrets et chemins viennent de variables du template **Dynamix**.
+
+### Schéma fonctionnel
+
+```
+DIMANCHE 22:00 → 00:55 (auto, rythme aléatoire)        CHAQUE NUIT À 01:00 (auto)
+  Catalogue panel (label = indicateur)                   pour le film du jour :
+  TMDB (note, votes, tendance, Animation)                 0. plan prêt ? sinon la nuit attend
+  Plex (déjà présent ? titre+année via API)               1. déjà dans Plex ? → rien
+  Présélection (FHD > 720p bon film, note, récence,       2. examiner la déclinaison sous verrou
+    français déclaré, équilibre 2 anim / 5 films)         3. télécharger un seul flux
+  Pré-examen des 7 + 2–3 suppléantes :                    4. écouter la langue (extraits)
+    mesure réelle, 3 extraits × 30 s, écoute CPU          5. synchroniser, fusionner 1 MKV
+    règle C (concluants = français), VF obligatoire       6. revérifier le MKV → publier
+  Plan figé + fiches → remplacement par suppléante      échec → delme/echecs/ + explication
+                                                                sans bouton, rien publié
+
+TOI (à la souris)                                      REPRISE PLEX (à ta demande)
+  souhaits (recherche TMDB)                              « Inspecter » : métadonnées Plex
+  catalogue (snapshot du dimanche) → lien VLC              vs catalogue panel déclaré
+    clic droit → Forcer (confirmation, langue              → améliorables + 2 cas signalés
+    déclarée = vérifiée, même chaîne)                      → greffer / assembler / renommer+réétiqueter
+  page principale : schéma vivant, activité, plan,         → mesure réelle du flux choisi, revérification
+    nuits passées, souhaits, bandeau IP                    ancien fichier → delme/remplaces/
+```
+
+### Schéma de l'architecture technologique
+
+```
+Navigateur (PC/tablette, réseau local) ──HTTP──► Unraid  http://<IP Unraid>:8080 (sans SSL, sans mot de passe)
+┌──────────────────────────── Conteneur Docker « xnight-v3 » ────────────────────────────┐
+│  Processus 1 : serveur web Python (FastAPI/uvicorn, `python -m app`)                    │
+│  Processus 2 : chef d'orchestre (même code Python, étapes 2/3/5)                        │
+│  Briques : catalogue · plan · pré-examen · téléchargement · écoute (faster-whisper CPU)│
+│            synchro/fusion (ffmpeg, mkvmerge) · vérification · publication · inspection │
+│  PASSERELLE PANEL : file d'attente + UN SEUL VERROU (une connexion à la fois)          │
+│  SQLite <STATE_DIR>/state.db  +  <STATE_DIR>/logs  +  WORK_DIR (temporaires)            │
+│  Montages : /data, /work, /delme, /media/movies, /media/anime (variables Dynamix)       │
+└──────┬─────────────┬───────────────┬────────────────┬──────────────────┬────────────────┘
+       ▼             ▼               ▼                ▼                  ▼
+  Panel IPTV      API TMDB       API Plex        Service IP publique   (déplacements de fichiers
+  (flux, compte)  (métadonnées)  http://IP:32400  (IPv4 publique)       faits par le conteneur)
+```
+
+| Élément | Valeur |
+| --- | --- |
+| Hôte | Unraid — nom/IP **À CONFIRMER** |
+| Processus | `python -m app` (serveur web FastAPI + chef d'orchestre à l'étapes 2/3/5) |
+| Port en écoute | conteneur `8080` → `http://<IP Unraid>:8080`, réseau local seulement, pas de SSL, pas de mot de passe |
+| Technos | Python 3.12, FastAPI/uvicorn, SQLite, ffmpeg/ffprobe, mkvmerge (mkvtoolnix), faster-whisper (CPU, pas de GPU) |
+| Dossier d'état | `STATE_DIR` = `/mnt/cache/Dockers/appdata/xnight-v3` → `/data` (SQLite, logs, modèles) |
+| Travail | `WORK_DIR` (séparé, configuré par toi dans Dynamix) → `/work` |
+| `delme/` | `/mnt/user/DATA/Videos/delme` → `/delme` (`remplaces/`, `echecs/`) |
+| Plex | `/mnt/user/DATA/Videos/Movies` → `/media/movies` ; `/mnt/user/DATA/Videos/Anime` → `/media/anime` (fichiers **à plat**) |
+| Réglages | `MIN_FREE_GB`, `SUNDAY_START=22:00`, `SUNDAY_END=00:55`, `NIGHT_TIME=01:00`, `RANDOM_DELAY_MIN=2`, `RANDOM_DELAY_MAX=15`, `WEB_PORT=8080`, `PLEX_URL`, `TZ` |
+
+Schéma technique détaillé et flux de données : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Décisions produit retenues
+
+Toutes les décisions (critères du plan, chaîne de nuit, reprise Plex, sécurité) sont dans [docs/DECISIONS.md](docs/DECISIONS.md). En résumé :
+
+- **Trust but verify** : le libellé du panel présélectionne, la mesure décide.
+- **Une seule connexion au panel à la fois**, garantie par la passerelle à verrou unique.
+- **VF obligatoire** pour tous les films, animation comprise ; sous-titres seulement s'ils sont dans le flux panel (externe = roadmap).
+- **Aucun plancher de débit** : la résolution mesurée compte (plancher HD 720p, SD et CAM/TS exclus) ; FHD d'abord, 720p en remplissage pour un bon film (note ≥ 7,0 et ≥ 200 votes).
+- **Équilibre** : cible 2 animations + 5 films, tolérance 1–3 ; animation (Disney, Pixar, Ghibli, anime japonais) → `Anime/`, films tournés en vrai → `Movies/`.
+- **Nommage** : `Titre original (année).mkv` à plat ; titre anglais international si l'original n'est pas en alphabet latin. Existant renommé sur aperçu, avec film pilote.
+- **Aucun film effacé** : échecs et remplacements dans `delme/`, jamais nettoyé automatiquement.
+- **Échec = explication claire** sur la page principale, sans bouton ; seul recours : *Forcer* un flux du catalogue (avec confirmation TV).
+- **Aucun secret** dans le code, les pages, les logs, les tests, le README ni le template Dynamix ; tout par variables d'environnement, masquées dans les logs.
+
+## Variables du template Dynamix
+
+Voir [unraid/xnight-v3.xml](unraid/xnight-v3.xml). **Aucune valeur secrète n'est dans ce fichier** : les champs secrets sont vides et masqués (`Mask="true"`).
+
+| Variable | Type | Rôle |
+| --- | --- | --- |
+| `/data` (`STATE_DIR`) | Path | `state.db`, `logs/`, modèles d'écoute |
+| `/work` (`WORK_DIR`) | Path | fichiers temporaires (séparé de `/data`) |
+| `/delme` (`DELME_DIR`) | Path | `remplaces/`, `echecs/` |
+| `/media/movies`, `/media/anime` | Path | bibliothèques Plex (écriture) |
+| `MIN_FREE_GB` | Variable | espace libre minimal avant téléchargement |
+| `SUNDAY_START`, `SUNDAY_END`, `NIGHT_TIME` | Variable | fenêtres 22:00 → 00:55 et nuit 01:00 |
+| `RANDOM_DELAY_MIN`, `RANDOM_DELAY_MAX` | Variable | délais aléatoires entre ouvertures de flux |
+| `WEB_PORT`, `PLEX_URL`, `TZ` | Variable | port interne, adresse Plex, fuseau horaire |
+| `TMDB_API_KEY`, `PLEX_TOKEN` | Variable (masquée) | accès TMDB v3, recherche Plex |
+| `PANEL_ACCOUNT_USER`, `PANEL_ACCOUNT_PASS` | Variable (masquée) | panneau de contrôle iptvv.ca |
+| `PANEL_STREAM_USER`, `PANEL_STREAM_PASS` | Variable (masquée) | ouverture des flux vidéo |
+
+## État d'avancement
+
+| Étape | Contenu | Statut |
+| --- | --- | --- |
+| 0 | Socle : dépôt GitHub, schéma SQLite, dashboard deux onglets, schéma vivant, polling 3 s actif seulement quand l'onglet est visible et a le focus, Dockerfile + template Dynamix | **fait** (image Docker non construite localement : **À CONFIRMER** sur l'Unraid) |
+| 1 | Test mesuré d'un flux réel | **fait sur le flux fourni** (voir [docs/TEST-MESURE-STEP1.md](docs/TEST-MESURE-STEP1.md)) ; écoute mesurée sur le PC local, **à reconfirmer sur le Ryzen 7 3800X** dans le conteneur |
+| 2 | Catalogue, TMDB, plan du dimanche complet | à faire |
+| 3 | Chaîne de nuit complète | à faire |
+| 4 | Onglet Reprise Plex complet | à faire |
+| 5 | Souhaits, Forcer, alerte IP, finitions | à faire |
+| Roadmap | Sous-titres externes ; point unique TV en direct + xnight ; conversion `.avi` | différé |
+
+## Résultats du test mesuré (étape 1, 2026-12-26)
+
+Flux testé : *Coyote vs Acme*, lien déclaré français. Rapport complet : [docs/test-report.json](docs/test-report.json), synthèse : [docs/TEST-MESURE-STEP1.md](docs/TEST-MESURE-STEP1.md).
+
+- **Avance dans le flux : possible.** Requêtes `Range` → HTTP 206 à 0, 500 Mo et ~519 Mo ; taille totale 1 153 355 936 octets (~1,07 Gio) ; chaque sonde de 1 024 octets en 0,4–0,55 s.
+- **Flux réel** : conteneur **MPEG-TS** (malgré l'extension `.mp4` et le `Content-Type: video/mp4`), durée 01:43:06, débit total **1 491 kb/s**, vidéo H.264 **1720×720** 24 i/s, **une seule piste audio** AAC stéréo 173 kb/s (44,1 kHz), **aucune étiquette de langue**, **aucune piste de sous-titres**, pas de VO. → exemple parfait de « libellé FR » qui ne garantit ni FHD, ni 5.1, ni sous-titres.
+- **Extraction de 3 × 30 s** (5 min, 45 min, 1 h 15) sans tout télécharger : OK, ~734 Ko par extrait, 23,9–27,2 s par extrait lors de ce passage réseau (7,5–9 s lors d'un essai précédent : variable).
+- **Écoute locale** (faster-whisper `small`, int8, CPU du PC DELL-Salon, 8 threads) : extrait 45 min → **français, confiance 0,9818** ; extraits 5 min et 1 h 15 → aucun dialogue exploitable (musique/ambiance ; VAD vide). Avec la **règle C**, il faudrait tester 2 endroits de plus : le test valide le besoin de la règle. Durée de transcription : 2,0–5,3 s pour 30 s d'audio (PC local, **pas** le 3800X).
+- **Conséquence** : le panel fournit au moins un flux français qui avance et dont la langue est prouvable ; l'absence de sous-titres et de VO sur ce flux confirme que ces éléments devront être cherchés dans d'autres déclinaisons (assemblage) ou rester signalés.
+
+## Lancer en développement (local)
+
+```powershell
+uv venv --python 3.12 .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m app          # http://127.0.0.1:8080
+```
+
+Sans variables d'environnement, l'application utilise `./var/state`, `./var/work`, etc. (ignorés par git). Le test mesuré se lance avec l'URL dans une variable d'environnement, jamais dans un fichier du dépôt :
+
+```powershell
+$env:XNIGHT_TEST_STREAM_URL = "<url du flux>"
+.\.venv\Scripts\python.exe scripts\measure_panel.py --output docs\test-report.json
+```
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — architecture technique, flux, base d'état, sécurité, reprise.
+- [docs/DECISIONS.md](docs/DECISIONS.md) — toutes les décisions produit validées, avec leurs chiffres.
+- [docs/TEST-MESURE-STEP1.md](docs/TEST-MESURE-STEP1.md) — test mesuré du flux panel et conséquences.
+- [docs/test-report.json](docs/test-report.json) — rapport brut du test mesuré (URL masquée).

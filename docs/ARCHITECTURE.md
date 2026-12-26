@@ -1,0 +1,105 @@
+# Architecture technique — xnight-v3
+
+## Vue d'ensemble
+
+```
+Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/web.py)
+                                                   │  GET /  /static  /api/state  /healthz
+                                                   │  polling 3 s si onglet visible + focus
+                                                   ▼
+                                         SQLite <STATE_DIR>/state.db
+                                                   ▲
+                                                   │ (écrit avant/après chaque étape)
+                                         Chef d'orchestre / briques (étapes 2–5)
+                                                   │
+                                        Passerelle panel (verrou unique)
+                                                   │
+                         ┌──────────────┬──────────┴────────┬─────────────────┐
+                         ▼              ▼                   ▼                 ▼
+                    Panel IPTV      API TMDB           API Plex        ipify (IPv4)
+```
+
+## Composants
+
+| Composant | Rôle | Fichier |
+| --- | --- | --- |
+| `Config` | Lecture des variables d'environnement, valeurs par défaut, secrets exclus de `repr()`/`public_settings()` | `app/config.py` |
+| `redact` / `mask_url` | Masquage des secrets, identifiants d'URL et paramètres sensibles | `app/config.py` |
+| `architecture.MODULES` | Registre des 16 modules du schéma vivant (identifiant, libellé, groupe, ordre) | `app/architecture.py` |
+| `db` | Schéma SQLite, état des modules, méta, événements IP ; `WAL`, écritures tout ou rien | `app/db.py` |
+| `web.create_app` | Serveur FastAPI : `/`, `/static/*`, `/api/state`, `/healthz` | `app/web.py` |
+| `app/__main__.py` | Démarrage du conteneur (`python -m app`) ; crée les dossiers, configure les logs masqués, lance uvicorn | `app/__main__.py` |
+| `orchestrator` | Squelette du chef d'orchestre (étapes 2/3/5) | `app/orchestrator.py` |
+| `static/` | Interface HTML/CSS/JS sans compilation ; deux onglets, schéma vivant, polling | `static/index.html`, `static/app.js`, `static/style.css` |
+| `scripts/measure_panel.py` | Test mesuré d'un flux panel (étape 1), sorties masquées | `scripts/measure_panel.py` |
+| `unraid/xnight-v3.xml` | Template Dynamix : port, chemins, réglages, secrets masqués et vides | `unraid/xnight-v3.xml` |
+
+## Hôtes, ports, processus
+
+| Élément | Valeur |
+| --- | --- |
+| Hôte d'exécution | Unraid — nom/IP **À CONFIRMER** |
+| Conteneur | Docker `xnight-v3`, réseau `bridge`, non privilégié |
+| Processus | `python -m app` (uvicorn/FastAPI) ; le chef d'orchestre sera un thread/processus du même conteneur (étapes 2–5) |
+| Port | conteneur `8080/tcp` → port publié choisi dans le template ; HTTP, **pas de SSL**, pas de mot de passe, réseau local uniquement |
+| Volume état | `STATE_DIR` (conteneur `/data`) ← `/mnt/cache/Dockers/appdata/xnight-v3` |
+| Volume travail | `WORK_DIR` (conteneur `/work`) ← dossier distinct configuré par l'utilisateur |
+| `delme/` | `/delme` ← `/mnt/user/DATA/Videos/delme` |
+| Plex | `/media/movies` ← `/mnt/user/DATA/Videos/Movies` ; `/media/anime` ← `/mnt/user/DATA/Videos/Anime` |
+| Dépendances système | `ffmpeg`, `ffprobe`, `mkvmerge` (paquets Debian `ffmpeg`, `mkvtoolnix`) |
+| Dépendances Python | `fastapi`, `uvicorn[standard]`, `faster-whisper`, `httpx` |
+| Modèles d'écoute | `HF_HOME=/data/models` (volume état), téléchargés au premier usage |
+
+## Base d'état (`STATE_DIR/state.db`)
+
+| Table | Contenu |
+| --- | --- |
+| `meta` | `schema_version` et métadonnées simples |
+| `modules` | État vivant des 16 modules : `status` ∈ `idle`, `working`, `waiting`, `error`, `activity`, `progress` (0–1), `updated_at` (UTC) |
+| `ip_events` | Changements d'IPv4 publique : `old_ip`, `new_ip`, `detected_at`, `acknowledged_at` |
+
+Tables prévues aux étapes suivantes (catalogue, plan, fiches, pré-examen, souhaits, nuits, inspection Plex, journal des étapes) : elles seront ajoutées par migration dans `init_db` en gardant `schema_version`.
+
+### Schéma vivant
+
+Le dashboard reçoit `/api/state` et affiche les modules groupés (`Pilotage`, `Plan du dimanche`, `Chaîne de nuit`, `Reprise Plex`). Un carré s'illumine (`.status-working`, pulsation) quand la brique correspondante a écrit `working` dans la table `modules` ; `waiting` (bleu) = en attente (ex. verrou, plan), `error` (rouge) = échec, `idle` = repos. Le navigateur ne mesure rien lui-même.
+
+## Fraîcheur du dashboard
+
+- Polling `GET /api/state` toutes les **3 s**, **uniquement** si `document.visibilityState === "visible"` **et** `document.hasFocus()`.
+- `visibilitychange`, `focus` : reprise immédiate + rafraîchissement instantané ; `blur` : arrêt du polling.
+- La page affiche l'heure de dernière mise à jour et « En pause — onglet inactif » quand le polling est arrêté.
+- Fermer le navigateur n'arrête aucun travail : le serveur et le chef d'orchestre poursuivent ; rouvrir la page relit l'état.
+
+## Sécurité
+
+- Interface sans mot de passe **assumée** : réseau local uniquement ; les liens du catalogue contiennent des identifiants privés.
+- Secrets uniquement en variables d'environnement Dynamix, masqués dans le template ; jamais dans SQLite, le code, les pages, les logs ou les tests.
+- Logs passés dans `RedactFilter` : remplacement des secrets connus, `token=***`, `pass=***`, `user:pass@` masqué. L'URL du test mesuré et son jeton ne sont jamais écrits.
+- Aucun endpoint d'écriture n'existe encore (étape 0) ; les actions arriveront aux étapes 4–5.
+
+## Reprise après panne (principe posé dès l'étape 0)
+
+SQLite en mode WAL et transactions : une écriture est tout ou rien. Chaque brique (étapes 2–5) devra, avant une étape, écrire dans l'état « étape commencée + chemin du fichier temporaire », puis « étape terminée + résultat ». Au démarrage, le chef d'orchestre relira les étapes non terminées et les reprendra avec le même fichier temporaire. Les fichiers temporaires vivent dans `WORK_DIR` ; la publication dans Plex se fera par renommage atomique après vérification complète.
+
+## Variables d'environnement
+
+| Variable | Défaut (dev) | Défaut conteneur |
+| --- | --- | --- |
+| `STATE_DIR` | `./var/state` | `/data` |
+| `WORK_DIR` | `./var/work` | `/work` |
+| `DELME_DIR` | `./var/delme` | `/delme` |
+| `PLEX_MOVIES_DIR` | `./var/media/Movies` | `/media/movies` |
+| `PLEX_ANIME_DIR` | `./var/media/Anime` | `/media/anime` |
+| `MIN_FREE_GB` | `20` | `20` |
+| `SUNDAY_START`, `SUNDAY_END` | `22:00`, `00:55` | idem |
+| `NIGHT_TIME` | `01:00` | idem |
+| `RANDOM_DELAY_MIN`, `RANDOM_DELAY_MAX` | `2`, `15` | idem |
+| `WEB_PORT` | `8080` | `8080` |
+| `PLEX_URL` | vide | à configurer |
+| `TZ` | `UTC` | à configurer |
+| `TMDB_API_KEY`, `PLEX_TOKEN`, `PANEL_ACCOUNT_USER/PASS`, `PANEL_STREAM_USER/PASS` | vides | saisis dans Dynamix (masqués) |
+
+## Secrets et masquage dans le test mesuré
+
+`scripts/measure_panel.py` lit l'URL dans `XNIGHT_TEST_STREAM_URL` et n'affiche jamais l'URL ni le jeton de redirection : toutes les sorties passent par `mask_text` / `mask_query` ; le rapport ne contient que `<URL masquée>`.

@@ -1,0 +1,135 @@
+{
+  "test": "xnight-v3 étape 1 — test mesuré d'un flux panel",
+  "stream_url": "<masquée>",
+  "positions_s": [
+    300,
+    2700,
+    4500
+  ],
+  "duration_s": 30,
+  "ffmpeg": "ffmpeg-win-x86_64-v9.0.2.exe",
+  "ffprobe_available": false,
+  "http_range": [
+    {
+      "offset": 0,
+      "requested": 1024,
+      "status": 206,
+      "accept_ranges": "0-1153355936",
+      "content_type": "video/mp4",
+      "content_range": "bytes 0-1023/1153355936",
+      "total_bytes": 1153355936,
+      "bytes_read": 1024,
+      "elapsed_s": 0.493,
+      "range_supported": true
+    },
+    {
+      "offset": 500000000,
+      "requested": 1024,
+      "status": 206,
+      "accept_ranges": "0-1153355936",
+      "content_type": "video/mp4",
+      "content_range": "bytes 500000000-500001023/1153355936",
+      "total_bytes": 1153355936,
+      "bytes_read": 1024,
+      "elapsed_s": 0.549,
+      "range_supported": true
+    },
+    {
+      "offset": 519010171,
+      "requested": 1024,
+      "status": 206,
+      "accept_ranges": "0-1153355936",
+      "content_type": "video/mp4",
+      "content_range": "bytes 519010171-519011194/1153355936",
+      "total_bytes": 1153355936,
+      "bytes_read": 1024,
+      "elapsed_s": 0.409,
+      "range_supported": true
+    }
+  ],
+  "stream": {
+    "format": "mpegts",
+    "duration": "01:43:06.17",
+    "bitrate_kbps": 1491,
+    "streams": [
+      {
+        "index": "0:0[0x100]",
+        "type": "Video",
+        "raw": "Video: h264 (High) ([27][0][0][0] / 0x001B), yuv420p(tv, bt709, progressive), 1720x720 [SAR 1817:1815 DAR 78131:32670], 24 fps, 24 tbr, 90k tbn, start 0.184333"
+      },
+      {
+        "index": "0:1[0x101]",
+        "type": "Audio",
+        "raw": "Audio: aac (LC) ([15][0][0][0] / 0x000F), 44100 Hz, stereo, fltp, 173 kb/s, start 0.101000"
+      },
+      {
+        "index": "0:2[0x102]",
+        "type": "Data",
+        "raw": "Data: timed_id3 (ID3  / 0x20334449), start 0.101000"
+      }
+    ],
+    "probe_elapsed_s": 2.39,
+    "redacted_stderr": "[in#0/mpegts @ 0000020a05d17c80] start time for stream 2 is not set in estimate_timings_from_pts\nInput #0, mpegts, from '<URL masquée>':\n  Duration: 01:43:06.17, start: 0.101000, bitrate: 1491 kb/s\n  Program 1 \n  Stream #0:0[0x100]: Video: h264 (High) ([27][0][0][0] / 0x001B), yuv420p(tv, bt709, progressive), 1720x720 [SAR 1817:1815 DAR 78131:32670], 24 fps, 24 tbr, 90k tbn, start 0.184333\n  Stream #0:1[0x101]: Audio: aac (LC) ([15][0][0][0] / 0x000F), 44100 Hz, stereo, fltp, 173 kb/s, start 0.101000\n  Stream #0:2[0x102]: Data: timed_id3 (ID3  / 0x20334449), start 0.101000\nAt least one output file must be specified"
+  },
+  "extracts": [
+    {
+      "position_s": 300,
+      "duration_requested_s": 30,
+      "exit_code": 0,
+      "elapsed_s": 23.89,
+      "output_bytes": 732017,
+      "stderr": "[in#0/mpegts @ 0000016d0ba796c0] start time for stream 2 is not set in estimate_timings_from_pts"
+    },
+    {
+      "position_s": 2700,
+      "duration_requested_s": 30,
+      "exit_code": 0,
+      "elapsed_s": 26.43,
+      "output_bytes": 734581,
+      "stderr": "[in#0/mpegts @ 000002d6a4bf1080] start time for stream 2 is not set in estimate_timings_from_pts"
+    },
+    {
+      "position_s": 4500,
+      "duration_requested_s": 30,
+      "exit_code": 0,
+      "elapsed_s": 27.24,
+      "output_bytes": 734956,
+      "stderr": "[in#0/mpegts @ 0000025b56e7fd80] start time for stream 2 is not set in estimate_timings_from_pts"
+    }
+  ],
+  "transcription": {
+    "available": true,
+    "model": "small",
+    "cpu_threads": 8,
+    "model_load_s": 1.69,
+    "results": [
+      {
+        "file": "extract_300.wav",
+        "audio_s": 30.0,
+        "transcribe_s": 1.96,
+        "language": "en",
+        "language_probability": 0.3693,
+        "has_speech": false,
+        "text_excerpt": ""
+      },
+      {
+        "file": "extract_2700.wav",
+        "audio_s": 30.0,
+        "transcribe_s": 5.28,
+        "language": "fr",
+        "language_probability": 0.9818,
+        "has_speech": true,
+        "text_excerpt": "Les riches à devenir encore plus riches. Je croyais que... Je croyais que t'étais encore un vrai avocat. Ouais, moi aussi. Le dossier avec mes dessins animés."
+      },
+      {
+        "file": "extract_4500.wav",
+        "audio_s": 30.0,
+        "transcribe_s": 2.49,
+        "language": "en",
+        "language_probability": 0.3693,
+        "has_speech": false,
+        "text_excerpt": ""
+      }
+    ]
+  }
+}

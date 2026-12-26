@@ -1,0 +1,30 @@
+"""Point d'entrée du conteneur : serveur web + (plus tard) chef d'orchestre."""
+from __future__ import annotations
+
+import logging
+
+import uvicorn
+
+from .config import Config
+from .db import init_db
+from .logging_setup import setup_logging
+from .web import create_app
+
+
+def main() -> None:
+    config = Config.from_env()
+    for directory in (config.state_dir, config.work_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    setup_logging(config.secret_values())
+    log = logging.getLogger("xnight")
+    log.info(
+        "Démarrage xnight-v3 — interface http://0.0.0.0:%s (réseau local, sans mot de passe)",
+        config.web_port,
+    )
+    init_db(config.state_dir)
+    app = create_app(config)
+    uvicorn.run(app, host="0.0.0.0", port=config.web_port, log_level="info", access_log=False)
+
+
+if __name__ == "__main__":
+    main()
