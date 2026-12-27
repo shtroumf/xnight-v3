@@ -7,9 +7,9 @@ Dashboard local (réseau maison uniquement) et chaîne nocturne qui **enrichit l
 | Champ | Valeur |
 | --- | --- |
 | État | actif |
-| Phase | 1.1 — socle déployé sur Unraid + test mesuré du panel |
-| Prochaine étape | Étape 2 — catalogue panel, TMDB et plan du dimanche |
-| Mise à jour | 2026-12-26 |
+| Phase | 2.0 — socle déployé, test mesuré, plan du dimanche livré |
+| Prochaine étape | Étape 3 — chaîne de nuit (téléchargement, fusion MKV, vérification, publication) |
+| Mise à jour | 2026-12-27 |
 
 ## Ce que fait le projet
 
@@ -110,7 +110,7 @@ Voir [unraid/xnight-v3.xml](unraid/xnight-v3.xml). **Aucune valeur secrète n'es
 | --- | --- | --- |
 | 0 | Socle : dépôt GitHub, schéma SQLite, dashboard deux onglets, schéma vivant, polling 3 s actif seulement quand l'onglet est visible et a le focus, Dockerfile + template Dynamix | **fait et déployé** sur l'Unraid (`http://192.168.0.2:8080`, `/healthz` 200, dashboard vérifié ; outillage conteneur vérifié : ffmpeg 7.1.6, mkvmerge v92.0, faster-whisper 1.2.1) |
 | 1 | Test mesuré d'un flux réel | **fait sur le flux fourni** (voir [docs/TEST-MESURE-STEP1.md](docs/TEST-MESURE-STEP1.md)) ; écoute mesurée sur le PC local, **à reconfirmer sur le Ryzen 7 3800X** dans le conteneur |
-| 2 | Catalogue, TMDB, plan du dimanche complet | à faire |
+| 2 | Catalogue, TMDB, plan du dimanche complet | **fait** : Xtream réel mesuré (208 catégories, 129 184 flux, 10 150 films FR candidats), TMDB avec cache, présence Plex, sélection équilibrée 2 anim / 5 films, pré-examen réel (qualité, 5 extraits max, règle C), plan + 3 suppléantes en base, affichage des fiches et remplacement par suppléante dans le dashboard, planificateur automatique dimanche 22:00 → 00:55 |
 | 3 | Chaîne de nuit complète | à faire |
 | 4 | Onglet Reprise Plex complet | à faire |
 | 5 | Souhaits, Forcer, alerte IP, finitions | à faire |
@@ -125,6 +125,18 @@ Flux testé : *Coyote vs Acme*, lien déclaré français. Rapport complet : [doc
 - **Extraction de 3 × 30 s** (5 min, 45 min, 1 h 15) sans tout télécharger : OK, ~734 Ko par extrait, 23,9–27,2 s par extrait lors de ce passage réseau (7,5–9 s lors d'un essai précédent : variable).
 - **Écoute locale** (faster-whisper `small`, int8, CPU du PC DELL-Salon, 8 threads) : extrait 45 min → **français, confiance 0,9818** ; extraits 5 min et 1 h 15 → aucun dialogue exploitable (musique/ambiance ; VAD vide). Avec la **règle C**, il faudrait tester 2 endroits de plus : le test valide le besoin de la règle. Durée de transcription : 2,0–5,3 s pour 30 s d'audio (PC local, **pas** le 3800X).
 - **Conséquence** : le panel fournit au moins un flux français qui avance et dont la langue est prouvable ; l'absence de sous-titres et de VO sur ce flux confirme que ces éléments devront être cherchés dans d'autres déclinaisons (assemblage) ou rester signalés.
+
+## Étape 2 — catalogue, TMDB et plan du dimanche (fait le 2026-12-27)
+
+- **Catalogue Xtream** (`app/panel_client.py`, `app/catalog_parse.py`, `app/catalog_store.py`) : `get_vod_categories` + `get_vod_streams` ; snapshot SQLite remplacé en une transaction. Mesure réelle : 208 catégories, 129 184 flux (44,7 Mo de JSON), 2 646 noms non exploitables, 10 150 films FR candidats (VF déclarée, non SD, non CAM/TS). Les catégories `FR` et `CA` sont reconnues ; `VOSTFR` et tags `CAM/TS` écartés.
+- **TMDB** (`app/tmdb.py`) : recherche `fr-FR` avec cache SQLite `tmdb_cache`, correspondance titre normalisé (similarité ≥ 0,90) + année ±1, 8 fils, limite ~22 requêtes/s ; premier dimanche ≈ quelques minutes pour 10 150 titres, ensuite seuls les nouveaux titres sont interrogés. Seuils SOUPLE : `vote_average ≥ 7,0` et `vote_count ≥ 200`.
+- **Plex** (`app/plex.py`) : recherche via l'API Plex par titre français et titre original, année ±1, type film ; en cas de doute = absent.
+- **Sélection** (`app/planning.py`) : FHD/4K d'abord, puis note, votes, popularité (tendance), récence ; équilibre cible 2 animations + 5 films, tolérance 1–3 (plafond 3 animations en plan), 3 suppléantes.
+- **Pré-examen** (`app/preexam.py`, `app/media.py`) : sonde ffmpeg réelle (résolution mesurée, débit, pistes), plancher 720p mesuré, aucun plancher de débit, extras audio de 30 s aux positions 5 min / 45 min / 1 h 15 (+ 2 lieux de plus si la règle C le demande), transcription locale faster-whisper `small` int8 8 threads ; **règle C** : tous les extraits concluants (parole + confiance ≥ 0,60) doivent être en français, minimum 2 concluants.
+- **Passerelle panel** (`app/gateway.py`) : verrou unique (thread + fichier) et **rythme aléatoire** entre ouvertures (2–15 min, budgeté pour finir avant 00:55 ; prévu pour ~42 ouvertures = 10 films × 4).
+- **Planificateur** (`app/orchestrator.py`, `app/plan_job.py`) : démarre seul le dimanche entre `SUNDAY_START` (22:00) et `SUNDAY_END` (00:55), une fois par semaine (semaine du lundi suivant) ; si la fenêtre se termine, le plan est figé avec ce qui est accepté (`partial`/`empty`, nuits vides assumées).
+- **Dashboard** : fiches du plan (note, votes, date, flux, pré-examen mesuré, langue vérifiée, dossier Anime/Movies), suppléantes, remplacement par suppléante avant la nuit du film (`POST /api/plan/replace`, refusé si la nuit a commencé).
+- Variables optionnelles non secrètes : `PANEL_BASE_URL` (défaut mesuré `http://35920314.97qaz.com`), `WHISPER_MODEL` (`small`), `WHISPER_CPU_THREADS` (`8`).
 
 ## Déploiement sur l'Unraid (fait le 2026-12-26)
 

@@ -79,6 +79,9 @@ def get_plan(state_dir, week_start: date | None = None) -> dict[str, Any]:
         if week_start is None:
             row = conn.execute("SELECT MAX(week_start) AS ws FROM plan_entries").fetchone()
             ws = row["ws"] if row and row["ws"] else None
+            if not ws:
+                row = conn.execute("SELECT MAX(week_start) AS ws FROM plan_runs").fetchone()
+                ws = row["ws"] if row and row["ws"] else None
         else:
             ws = week_start.isoformat()
         if not ws:

@@ -31,6 +31,13 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | `app/__main__.py` | Démarrage du conteneur (`python -m app`) ; crée les dossiers, configure les logs masqués, lance uvicorn | `app/__main__.py` |
 | `orchestrator` | Squelette du chef d'orchestre (étapes 2/3/5) | `app/orchestrator.py` |
 | `static/` | Interface HTML/CSS/JS sans compilation ; deux onglets, schéma vivant, polling | `static/index.html`, `static/app.js`, `static/style.css` |
+| `panel_client` | Client Xtream Codes : compte (connexions actives), catégories, flux, URL privée | `app/panel_client.py` |
+| `catalog_parse` / `catalog_store` / `catalog_query` | Analyse des noms, snapshot SQLite transactionnel, films FR candidats groupés avec déclinaisons | `app/catalog_*.py` |
+| `tmdb` / `plex` | Recherche TMDB (cache, 8 fils, correspondance titre+année) et présence Plex (titre+année) | `app/tmdb.py`, `app/plex.py` |
+| `planning` / `plan_store` | Seuils, classement, équilibre 2/5, 3 suppléantes ; persistance du plan et remplacement | `app/planning.py`, `app/plan_store.py` |
+| `media` / `preexam` | Sonde ffmpeg, extraction 30 s, transcription faster-whisper, règle C | `app/media.py`, `app/preexam.py` |
+| `gateway` | Verrou unique panel (thread + fichier) et rythme aléatoire budgété | `app/gateway.py` |
+| `plan_job` / `orchestrator` | Travail du dimanche (catalogue → TMDB → Plex → pré-examen → plan) et déclenchement automatique | `app/plan_job.py`, `app/orchestrator.py` |
 | `scripts/measure_panel.py` | Test mesuré d'un flux panel (étape 1), sorties masquées | `scripts/measure_panel.py` |
 | `unraid/xnight-v3.xml` | Template Dynamix : port, chemins, réglages, secrets masqués et vides | `unraid/xnight-v3.xml` |
 
@@ -60,7 +67,16 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | `modules` | État vivant des 16 modules : `status` ∈ `idle`, `working`, `waiting`, `error`, `activity`, `progress` (0–1), `updated_at` (UTC) |
 | `ip_events` | Changements d'IPv4 publique : `old_ip`, `new_ip`, `detected_at`, `acknowledged_at` |
 
-Tables prévues aux étapes suivantes (catalogue, plan, fiches, pré-examen, souhaits, nuits, inspection Plex, journal des étapes) : elles seront ajoutées par migration dans `init_db` en gardant `schema_version`.
+Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`), `plan_rejects`. Tables prévues aux étapes 3–5 (nuits, souhaits, inspection Plex, journal des étapes, historique IP) : ajoutées par migration dans `init_db` en gardant `schema_version`.
+
+### Fonctionnement du plan du dimanche (étape 2)
+
+1. Le chef d'orchestre (thread daemon, vérification toutes les 20 s) détecte dimanche ≥ `SUNDAY_START` ou lundi ≤ `SUNDAY_END` et l'absence de `plan_runs` pour la semaine du lundi cible.
+2. Catalogue : 2 appels `player_api.php` sous verrou panel, snapshot SQLite transactionnel.
+3. TMDB : recherche en parallèle (cache SQLite, ~22 req/s max) pour les 10 150 films FR candidats ; filtre note ≥ 7,0 et votes ≥ 200.
+4. Classement (FHD/4K avant 720p, note, votes, popularité, récence) puis sélection itérative équilibrée (2 animations + 5 films, max 3 animations, 3 suppléantes).
+5. Pour chaque candidat : présence Plex, puis pré-examen réel sous verrou + rythme aléatoire (sonde ffmpeg, résolution ≥ 720p mesurée, audio, 3 extraits de 30 s + 2 si besoin, transcription CPU, règle C avec seuil de confiance 0,60). Un échec passe au candidat suivant.
+6. À `SUNDAY_END` (ou quand 7 + 3 sont acceptés) : plan figé dans `plan_entries`, run dans `plan_runs` (`ready`, `partial` ou `empty`).
 
 ### Schéma vivant
 
