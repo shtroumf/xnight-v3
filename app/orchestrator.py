@@ -1,20 +1,22 @@
-"""Chef d'orchestre : plan du dimanche automatique (22:00 -> 00:55)."""
+"""Chef d'orchestre : plan du dimanche (22:00 -> 00:55) et nuit quotidienne (01:00)."""
 from __future__ import annotations
 
 import logging
 import threading
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from .config import Config
-from .db import connect
+from .db import connect, set_module_status
+from .night_job import run_night_job
+from .night_store import create_night_run, get_night_run, latest_in_progress
 from .plan_job import build_plan
+from .plan_store import get_plan, week_start_for
 
 log = logging.getLogger(__name__)
 
 
 def _sunday_window_week(now_local: datetime, config: Config):
-    """Retourne le lundi de la semaine ciblee si on est dans la fenetre du dimanche, sinon None."""
     sh, sm = (int(x) for x in config.sunday_start.split(":"))
     eh, em = (int(x) for x in config.sunday_end.split(":"))
     start_t = time(sh, sm)
@@ -36,13 +38,22 @@ def _week_already_planned(state_dir, week_start) -> bool:
     return row is not None
 
 
+def _in_night_window(now_local: datetime, config: Config) -> bool:
+    nh, nm = (int(x) for x in config.night_time.split(":"))
+    eh, em = (int(x) for x in config.night_end.split(":"))
+    t = now_local.time()
+    if nh < eh:
+        return time(nh, nm) <= t <= time(eh, em)
+    return t >= time(nh, nm) or t <= time(eh, em)
+
+
 class Orchestrator:
     def __init__(self, config: Config, poll_seconds: float = 20.0) -> None:
         self.config = config
         self._poll = poll_seconds
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._running_plan = False
+        self._busy = False
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -60,22 +71,56 @@ class Orchestrator:
         tz = ZoneInfo(self.config.tz)
         while not self._stop.wait(self._poll):
             try:
-                now = datetime.now(tz)
-                self._tick(now)
+                self._tick(datetime.now(tz))
             except Exception:
                 log.exception("erreur du chef d'orchestre")
 
     def _tick(self, now: datetime) -> None:
+        if self._busy:
+            return
+        state = self.config.state_dir
         week_start = _sunday_window_week(now, self.config)
-        if week_start is None or self._running_plan:
+        if week_start is not None and not _week_already_planned(state, week_start):
+            self._busy = True
+            try:
+                log.info("dimanche : demarrage du plan de la semaine du %s", week_start)
+                result = build_plan(self.config, now_local=now, pacing_enabled=True)
+                log.info("plan %s : %s (%s films, %s suppleantes)", result["week_start"],
+                         result["status"], len(result["plan"]), len(result["spares"]))
+            finally:
+                self._busy = False
             return
-        if _week_already_planned(self.config.state_dir, week_start):
+        in_progress = latest_in_progress(state)
+        if in_progress:
+            self._busy = True
+            try:
+                log.info("reprise de la nuit %s laissee en cours", in_progress["night_date"])
+                run_night_job(self.config, in_progress["night_date"])
+            finally:
+                self._busy = False
             return
-        self._running_plan = True
+        if not _in_night_window(now, self.config):
+            return
+        today = now.date().isoformat()
+        if get_night_run(state, today):
+            return
+        ws = week_start_for(now)
+        plan_state = get_plan(state, ws)
+        entry_today = next((e for e in plan_state["plan"] if e.get("day_date") == today), None)
+        if entry_today is None:
+            if plan_state["runs"]:
+                create_night_run(state, today, None, ws.isoformat(), status="empty", step="plan",
+                                 reason="Nuit vide — aucun film retenu au plan pour ce jour.")
+                set_module_status(state, "orchestrateur", "idle")
+            else:
+                try:
+                    set_module_status(state, "orchestrateur", "waiting", "En attente du plan de la semaine")
+                except Exception:
+                    pass
+            return
+        self._busy = True
         try:
-            log.info("dimanche : demarrage du plan de la semaine du %s", week_start)
-            result = build_plan(self.config, now_local=now, pacing_enabled=True)
-            log.info("plan %s : %s (%s films, %s suppleantes)",
-                     result["week_start"], result["status"], len(result["plan"]), len(result["spares"]))
+            log.info("nuit %s : demarrage pour %s", today, entry_today.get("title"))
+            run_night_job(self.config, today, entry_today, ws.isoformat())
         finally:
-            self._running_plan = False
+            self._busy = False

@@ -21,6 +21,7 @@ from .db import (
     init_db,
     utc_now,
 )
+from .night_store import list_recent_nights
 from .plan_store import get_plan, replace_with_spare
 
 log = logging.getLogger(__name__)
@@ -65,7 +66,7 @@ def create_app(config: Config) -> FastAPI:
                 "plan_notes": latest_run.get("notes") if latest_run else None,
                 "plan": plan_state["plan"],
                 "spares": plan_state["spares"],
-                "last_nights": [],
+                "last_nights": list_recent_nights(config.state_dir, 14),
                 "wishes": [],
             },
             "repair": {

@@ -97,6 +97,20 @@ def extract_audio(ffmpeg: str, url: str, position_s: int, duration_s: int, out_p
             "output_bytes": out_path.stat().st_size if out_path.exists() else 0}
 
 
+def extract_audio_local(ffmpeg: str, path: str | Path, audio_index: int, position_s: int,
+                        duration_s: int, out_path: Path, timeout: int = 240) -> dict:
+    if out_path.exists():
+        out_path.unlink()
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "warning", "-ss", str(position_s),
+           "-t", str(duration_s), "-i", str(path), "-vn", "-map", f"0:a:{audio_index}",
+           "-c:a", "copy", "-f", "adts", "-y", str(out_path)]
+    t0 = time.perf_counter()
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                          encoding="utf-8", errors="replace")
+    return {"exit_code": proc.returncode, "elapsed_s": round(time.perf_counter() - t0, 2),
+            "output_bytes": out_path.stat().st_size if out_path.exists() else 0}
+
+
 def to_wav_16k(ffmpeg: str, src: Path, dst: Path) -> None:
     subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
                     "-ac", "1", "-ar", "16000", str(dst)], check=True)

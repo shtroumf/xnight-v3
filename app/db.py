@@ -11,7 +11,7 @@ from .architecture import MODULE_IDS, VALID_STATUSES
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS plan_entries (
     vote_average REAL,
     vote_count INTEGER,
     popularity REAL,
+    original_language TEXT,
     is_animation INTEGER NOT NULL DEFAULT 0,
     genre_ids TEXT,
     destination TEXT NOT NULL,
@@ -124,6 +125,28 @@ CREATE TABLE IF NOT EXISTS plan_rejects (
     reason TEXT,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS night_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    night_date TEXT NOT NULL UNIQUE,
+    week_start TEXT,
+    entry_id INTEGER,
+    tmdb_id INTEGER,
+    title TEXT,
+    original_title TEXT,
+    year INTEGER,
+    stream_id TEXT,
+    status TEXT NOT NULL,
+    step TEXT,
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    finished_at TEXT,
+    reason TEXT,
+    published_path TEXT,
+    delme_path TEXT,
+    work_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_night_runs_date ON night_runs(night_date DESC);
 """
 
 
@@ -156,6 +179,9 @@ def init_db(state_dir: Path, modules: tuple | list | None = None) -> None:
     modules = MODULES if modules is None else modules
     with connect(state_dir) as conn:
         conn.executescript(_SCHEMA)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(plan_entries)").fetchall()}
+        if "original_language" not in cols:
+            conn.execute("ALTER TABLE plan_entries ADD COLUMN original_language TEXT")
         conn.execute(
             "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",

@@ -18,7 +18,7 @@ def _entry_row(week_start: str, entry: dict, kind: str, position: int, day_date:
         week_start, kind, position, day_date,
         int(entry["tmdb_id"]), entry.get("title"), entry.get("original_title"),
         entry.get("year"), entry.get("release_date"), entry.get("vote_average"),
-        entry.get("vote_count"), entry.get("popularity"),
+        entry.get("vote_count"), entry.get("popularity"), entry.get("original_language"),
         1 if entry.get("is_animation") else 0, json.dumps(entry.get("genre_ids") or []),
         entry.get("destination") or "movies",
         str(entry.get("stream_id")), entry.get("stream_name"),
@@ -36,9 +36,9 @@ def save_plan(state_dir, week_start: date, plan_entries: list[dict], spares: lis
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM plan_entries WHERE week_start=?", (ws,))
         cols = ("week_start,kind,position,day_date,tmdb_id,title,original_title,year,"
-                "release_date,vote_average,vote_count,popularity,is_animation,genre_ids,"
+                "release_date,vote_average,vote_count,popularity,original_language,is_animation,genre_ids,"
                 "destination,stream_id,stream_name,quality_label,quality_class,pre_exam,created_at")
-        sql = "INSERT INTO plan_entries(" + cols + ") VALUES (" + ",".join("?" for _ in range(21)) + ")"
+        sql = "INSERT INTO plan_entries(" + cols + ") VALUES (" + ",".join("?" for _ in range(22)) + ")"
         rows = []
         for i, e in enumerate(plan_entries, start=1):
             day = (week_start + timedelta(days=i - 1)).isoformat()

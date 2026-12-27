@@ -230,6 +230,27 @@
     }
   });
 
+  const NIGHT_LABELS = { success: "Publié", failed: "Échec", already_present: "Déjà dans Plex", empty: "Nuit vide", in_progress: "En cours" };
+
+  function renderNights(acq) {
+    const list = (acq && acq.last_nights) || [];
+    const root = $("last-nights");
+    if (!list.length) {
+      root.className = "empty-block";
+      root.textContent = "Aucune nuit enregistrée pour l'instant.";
+      return;
+    }
+    root.className = "";
+    root.innerHTML = '<div class="nights-list">' + list.map((n) => {
+      const lbl = NIGHT_LABELS[n.status] || n.status;
+      const title = n.title ? n.title + (n.year ? " (" + n.year + ")" : "") : "—";
+      const extra = n.delme_path && n.status === "failed" ? '<div class="fiche-line">Fichier raté conservé dans : ' + esc(n.delme_path) + "</div>" : "";
+      return '<div class="night-row status-' + esc(n.status) + '"><div><span class="badge">' + esc(lbl) + "</span> " +
+        '<strong>' + esc(n.night_date) + "</strong> — " + esc(title) + "</div>" +
+        '<div class="fiche-line">' + esc(n.reason || "") + "</div>" + extra + "</div>";
+    }).join("") + "</div>";
+  }
+
   let lastState = null;
 
   function renderState(state) {
@@ -238,6 +259,7 @@
     renderActivity(state.modules || []);
     renderIpAlert(state.ip_alert);
     renderPlan(state.acquisition || {});
+    renderNights(state.acquisition || {});
     $("updated-at").textContent = "Mis à jour à " + fmtTime(state.now);
     $("version").textContent = "xnight-v3 " + (state.version || "");
   }

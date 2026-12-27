@@ -60,6 +60,7 @@ class Config:
     sunday_start: str = "22:00"
     sunday_end: str = "00:55"
     night_time: str = "01:00"
+    night_end: str = "07:00"
     random_delay_min: int = 2
     random_delay_max: int = 15
     web_port: int = 8080
@@ -101,6 +102,7 @@ class Config:
             sunday_start=_hhmm(env, "SUNDAY_START", "22:00"),
             sunday_end=_hhmm(env, "SUNDAY_END", "00:55"),
             night_time=_hhmm(env, "NIGHT_TIME", "01:00"),
+            night_end=_hhmm(env, "NIGHT_END", "07:00"),
             random_delay_min=_int(env, "RANDOM_DELAY_MIN", 2),
             random_delay_max=_int(env, "RANDOM_DELAY_MAX", 15),
             web_port=_int(env, "WEB_PORT", 8080),
