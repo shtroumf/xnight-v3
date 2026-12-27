@@ -22,8 +22,15 @@ def main() -> None:
         config.web_port,
     )
     init_db(config.state_dir)
+    from .orchestrator import Orchestrator
+
+    orchestrator = Orchestrator(config)
+    orchestrator.start()
     app = create_app(config)
-    uvicorn.run(app, host="0.0.0.0", port=config.web_port, log_level="info", access_log=False)
+    try:
+        uvicorn.run(app, host="0.0.0.0", port=config.web_port, log_level="info", access_log=False)
+    finally:
+        orchestrator.stop()
 
 
 if __name__ == "__main__":

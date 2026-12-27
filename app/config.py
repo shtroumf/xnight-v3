@@ -66,7 +66,10 @@ class Config:
     plex_url: str = ""
     tz: str = "UTC"
     panel_account_url: str = "https://help.iptvv.ca/fr/account/"
+    panel_base_url: str = "http://35920314.97qaz.com"
     public_ip_url: str = "https://api.ipify.org"
+    whisper_model: str = "small"
+    whisper_cpu_threads: int = 8
 
     # Secrets (jamais sérialisés, jamais loggés)
     tmdb_api_key: str = field(default="", repr=False)
@@ -106,7 +109,12 @@ class Config:
             panel_account_url=(
                 env.get("PANEL_ACCOUNT_URL") or "https://help.iptvv.ca/fr/account/"
             ),
+            panel_base_url=(
+                env.get("PANEL_BASE_URL") or "http://35920314.97qaz.com"
+            ).rstrip("/"),
             public_ip_url=(env.get("PUBLIC_IP_URL") or "https://api.ipify.org"),
+            whisper_model=(env.get("WHISPER_MODEL") or "small"),
+            whisper_cpu_threads=_int(env, "WHISPER_CPU_THREADS", 8),
             tmdb_api_key=env.get("TMDB_API_KEY", "") or "",
             plex_token=env.get("PLEX_TOKEN", "") or "",
             panel_account_user=env.get("PANEL_ACCOUNT_USER", "") or "",

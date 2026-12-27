@@ -1,9 +1,11 @@
+from datetime import date
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from app.config import Config
 from app.db import init_db, set_module_status
+from app.plan_store import save_plan
 from app.web import STATIC_DIR, create_app
 
 
@@ -59,7 +61,32 @@ def test_healthz(tmp_path: Path):
     assert res.json()["status"] == "ok"
 
 
-def test_js_polling_stops_when_tab_hidden_or_unfocused():
+def test_plan_is_exposed_and_spare_replacement_works(tmp_path: Path):
+    client = make_client(tmp_path)
+
+    def entry(tid, title, sid):
+        return {"tmdb_id": tid, "title": title, "original_title": title, "year": 2024,
+                "release_date": "2024-05-01", "vote_average": 7.8, "vote_count": 1200,
+                "popularity": 20.0, "is_animation": False, "genre_ids": [28],
+                "destination": "movies", "stream_id": str(sid),
+                "stream_name": "FR ★ " + title + " - 2024 [FHD]", "quality_label": "FHD",
+                "quality_class": "FHD",
+                "pre_exam": {"ok": True, "stream_id": str(sid),
+                             "measured": {"width": 1920, "height": 1080, "bitrate_kbps": 4000,
+                                          "audio_tracks": 1, "subtitle_tracks": 0},
+                             "extracts": [{"language": "fr", "language_probability": 0.99, "has_speech": True}]}}
+
+    save_plan(tmp_path / "state", date(2099, 1, 5), [entry(1, "Film A", 10), entry(2, "Film B", 11)],
+              [entry(3, "Film C", 12)], "s", "f", "ready")
+    state = client.get("/api/state").json()
+    assert state["acquisition"]["week_start"] == "2099-01-05"
+    assert len(state["acquisition"]["plan"]) == 2 and len(state["acquisition"]["spares"]) == 1
+    res = client.post("/api/plan/replace", json={"week_start": "2099-01-05", "day_date": "2099-01-06", "spare_position": 1})
+    assert res.status_code == 200 and res.json()["ok"] is True
+    assert [p["title"] for p in res.json()["acquisition"]["plan"]] == ["Film A", "Film C"]
+
+
+def test_js_renders_plan_and_replacement_and_polling():
     js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
     assert "const POLL_MS = 3000" in js
     assert "document.visibilityState === \"visible\"" in js
@@ -68,3 +95,6 @@ def test_js_polling_stops_when_tab_hidden_or_unfocused():
     assert "window.addEventListener(\"focus\"" in js
     assert "window.addEventListener(\"blur\"" in js
     assert "clearInterval(pollTimer)" in js
+    assert "function renderPlan(" in js
+    assert "/api/plan/replace" in js
+    assert "Fiche" in js or "fiche-line" in js

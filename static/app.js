@@ -100,10 +100,144 @@
       '<button class="btn" disabled title="Acquittement disponible à l\'étape 5">J\'ai vu</button>';
   }
 
+  const DAYS_FR = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+
+  function parseYmd(s) {
+    const p = String(s || "").split("-").map(Number);
+    return new Date(p[0], (p[1] || 1) - 1, p[2] || 1);
+  }
+  function addDays(d, n) {
+    const c = new Date(d.getTime());
+    c.setDate(c.getDate() + n);
+    return c;
+  }
+  function ymd(d) {
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() + "-" + m + "-" + day;
+  }
+  function dayLabel(ymdStr) {
+    const d = parseYmd(ymdStr);
+    return { name: DAYS_FR[d.getDay()], date: String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") };
+  }
+
+  function ficheHtml(e) {
+    const pe = e.pre_exam || {};
+    const m = pe.measured || {};
+    const ex = pe.extracts || [];
+    const frCount = ex.filter((x) => x.language === "fr" && x.has_speech && (x.language_probability || 0) >= 0.6).length;
+    const note = e.vote_average != null ? Number(e.vote_average).toFixed(1) + "/10 (" + Number(e.vote_count || 0).toLocaleString("fr-FR") + " votes)" : "note inconnue";
+    const rel = e.release_date ? "sorti le " + esc(e.release_date) : "";
+    const res = m.height ? (m.height >= 1080 ? "1080p ou mieux" : m.height + "p") + " mesuré" : "résolution mesurée ?";
+    const bitrate = m.bitrate_kbps ? " à " + (m.bitrate_kbps / 1000).toFixed(1) + " Mb/s" : "";
+    const audio = m.audio_tracks != null ? " · audio : " + m.audio_tracks + " piste(s)" : "";
+    const subs = m.subtitle_tracks ? " · sous-titres : " + m.subtitle_tracks : "";
+    const lang = frCount >= 2 ? "langue vérifiée française (" + frCount + " extraits concluants)" : "langue non prouvée";
+    return (
+      '<div class="fiche-line">Note TMDB <strong>' + esc(note) + "</strong>" + (rel ? " · " + rel : "") + "</div>" +
+      '<div class="fiche-line">Panel : <strong>' + esc(e.quality_label || "?") + " n° " + esc(e.stream_id) + "</strong> déclaré FR</div>" +
+      '<div class="fiche-line">Pré-examen : ' + esc(res) + esc(bitrate) + esc(audio) + esc(subs) + " · " + esc(lang) + "</div>" +
+      '<div class="fiche-line"><span class="badge vf">VF prouvée</span> ' +
+      '<span class="badge ' + (e.is_animation ? "anime" : "") + '">' + (e.is_animation ? "Animation → Anime/" : "Film → Movies/") + "</span></div>"
+    );
+  }
+
+  function renderPlan(acq) {
+    const plan = (acq && acq.plan) || [];
+    const spares = (acq && acq.spares) || [];
+    const weekStart = acq && acq.week_start;
+    const root = $("plan");
+    const meta = $("plan-meta");
+    const sparesWrap = $("spares-wrap");
+    const sparesRoot = $("spares");
+    if (!weekStart) {
+      root.className = "empty-block";
+      root.textContent = "Le plan de la semaine apparaîtra ici dimanche soir (22:00 → 00:55).";
+      meta.textContent = "";
+      sparesWrap.classList.add("hidden");
+      sparesRoot.innerHTML = "";
+      return;
+    }
+    const byDate = {};
+    plan.forEach((e) => { byDate[e.day_date] = e; });
+    const monday = parseYmd(weekStart);
+    meta.dataset.weekStart = weekStart;
+    meta.textContent = "Semaine du lundi " + dayLabel(weekStart).date + (acq.plan_status ? " — " + acq.plan_status : "");
+    root.className = "plan-grid";
+    let html = "";
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(monday, i);
+      const ds = ymd(d);
+      const lbl = dayLabel(ds);
+      const e = byDate[ds];
+      if (!e) {
+        html += '<div class="day-card empty"><div class="day-head"><span class="day-name">' + lbl.name +
+          '</span><span class="day-date">' + lbl.date + '</span></div><div class="fiche-line">Nuit vide — aucun candidat retenu au plancher / au pré-examen. Aucun téléchargement.</div></div>';
+        continue;
+      }
+      let select = "";
+      if (spares.length) {
+        const opts = spares.map((s) => '<option value="' + s.position + '">' + esc(s.title + " (" + s.year + ")") + "</option>").join("");
+        select = '<div class="replace-row"><select data-day="' + ds + '">' + opts +
+          '</select><button class="btn replace-btn" data-day="' + ds + '">Remplacer</button></div>';
+      }
+      html += '<div class="day-card" data-date="' + ds + '"><div class="day-head"><span class="day-name">' + lbl.name +
+        '</span><span class="day-date">' + lbl.date + '</span></div><div class="film-title">' + esc(e.title) + " (" + esc(e.year) + ")</div>" +
+        ficheHtml(e) + select + "</div>";
+    }
+    root.innerHTML = html;
+    if (spares.length) {
+      sparesWrap.classList.remove("hidden");
+      sparesRoot.innerHTML = spares.map((s) => {
+        const pe = s.pre_exam || {};
+        return '<div class="spare-card"><div class="film-title">' + esc(s.title) + " (" + esc(s.year) + ") — suppléante n°" + esc(s.position) +
+          "</div>" + ficheHtml(s) + "</div>";
+      }).join("");
+    } else {
+      sparesWrap.classList.add("hidden");
+      sparesRoot.innerHTML = "";
+    }
+  }
+
+  $("plan").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".replace-btn");
+    if (!btn) return;
+    const day = btn.dataset.day;
+    const sel = $("plan").querySelector('select[data-day="' + day + '"]');
+    if (!sel) return;
+    const weekStart = ($("plan-meta").dataset.weekStart || (lastState && lastState.acquisition && lastState.acquisition.week_start));
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/plan/replace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ week_start: weekStart, day_date: day, spare_position: Number(sel.value) }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || ("HTTP " + res.status));
+      renderState(data);
+    } catch (err) {
+      const card = btn.closest(".day-card");
+      let note = card && card.querySelector(".replace-error");
+      if (!note && card) {
+        note = document.createElement("div");
+        note.className = "fiche-line replace-error";
+        card.appendChild(note);
+      }
+      if (note) note.textContent = "Remplacement impossible : " + err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  let lastState = null;
+
   function renderState(state) {
+    lastState = state;
     renderModules(state.modules || [], state.groups || []);
     renderActivity(state.modules || []);
     renderIpAlert(state.ip_alert);
+    renderPlan(state.acquisition || {});
     $("updated-at").textContent = "Mis à jour à " + fmtTime(state.now);
     $("version").textContent = "xnight-v3 " + (state.version || "");
   }

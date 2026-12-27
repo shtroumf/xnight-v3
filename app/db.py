@@ -11,7 +11,7 @@ from .architecture import MODULE_IDS, VALID_STATUSES
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -36,6 +36,93 @@ CREATE TABLE IF NOT EXISTS ip_events (
     new_ip TEXT NOT NULL,
     detected_at TEXT NOT NULL,
     acknowledged_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS catalog_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+
+CREATE TABLE IF NOT EXISTS catalog_categories (
+    category_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    is_french INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS catalog_streams (
+    stream_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    category_id TEXT,
+    category_name TEXT,
+    is_french INTEGER NOT NULL DEFAULT 0,
+    parsed_title TEXT,
+    parsed_year INTEGER,
+    norm_title TEXT,
+    quality_hint TEXT,
+    quality_rank INTEGER,
+    language_hint TEXT,
+    tags TEXT,
+    ext TEXT,
+    rating REAL,
+    added INTEGER,
+    stream_type TEXT,
+    is_cam_ts INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_catalog_streams_film
+    ON catalog_streams(norm_title, parsed_year);
+CREATE INDEX IF NOT EXISTS idx_catalog_streams_french
+    ON catalog_streams(is_french);
+
+CREATE TABLE IF NOT EXISTS tmdb_cache (
+    cache_key TEXT PRIMARY KEY,
+    fetched_at TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS plan_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    week_start TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL,
+    notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS plan_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    week_start TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('plan', 'spare')),
+    position INTEGER NOT NULL,
+    day_date TEXT,
+    tmdb_id INTEGER NOT NULL,
+    title TEXT,
+    original_title TEXT,
+    year INTEGER,
+    release_date TEXT,
+    vote_average REAL,
+    vote_count INTEGER,
+    popularity REAL,
+    is_animation INTEGER NOT NULL DEFAULT 0,
+    genre_ids TEXT,
+    destination TEXT NOT NULL,
+    stream_id TEXT NOT NULL,
+    stream_name TEXT,
+    quality_label TEXT,
+    quality_class TEXT,
+    pre_exam TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(week_start, kind, position)
+);
+CREATE INDEX IF NOT EXISTS idx_plan_entries_week ON plan_entries(week_start);
+
+CREATE TABLE IF NOT EXISTS plan_rejects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    week_start TEXT NOT NULL,
+    tmdb_id INTEGER,
+    title TEXT,
+    stream_id TEXT,
+    reason TEXT,
+    created_at TEXT NOT NULL
 );
 """
 
