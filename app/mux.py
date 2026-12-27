@@ -126,8 +126,9 @@ def merge_tracks(src: str | Path, dst: str | Path, selection: dict, title: str,
         for s in (selection.get("subs_en") or []):
             cmd += ["--language", f"{s['index']}:eng", "--default-track-flag", f"{s['index']}:no"]
         for tid, shift in (sync_shifts_ms or {}).items():
-            if abs(float(shift)) >= 0.001:
-                cmd += ["--sync", f"{int(tid)}:{float(shift):.3f}"]
+            ms = int(round(float(shift)))
+            if ms != 0:
+                cmd += ["--sync", f"{int(tid)}:{ms}"]
         order = [f"0:{vid}"] + [f"0:{x}" for x in audio_ids] + [f"0:{x}" for x in sub_ids]
         cmd += ["--track-order", ",".join(order), str(src)]
     else:
