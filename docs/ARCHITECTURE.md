@@ -67,7 +67,11 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | `modules` | État vivant des 16 modules : `status` ∈ `idle`, `working`, `waiting`, `error`, `activity`, `progress` (0–1), `updated_at` (UTC) |
 | `ip_events` | Changements d'IPv4 publique : `old_ip`, `new_ip`, `detected_at`, `acknowledged_at` |
 
-Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`), `plan_rejects`. Tables prévues aux étapes 3–5 (nuits, souhaits, inspection Plex, journal des étapes, historique IP) : ajoutées par migration dans `init_db` en gardant `schema_version`.
+Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`, migrée avec `original_language` en v3), `plan_rejects`. Étape 3 (schéma v3) : `night_runs` (une ligne par date : statut `in_progress`/`success`/`failed`/`already_present`/`empty`, étape, raison, chemins publié/delme, `work_json` pour la reprise). Tables prévues aux étapes 4–5 (souhaits, inspection Plex, journal) : ajoutées par migration dans `init_db`.
+
+### Chaîne de nuit (étape 3)
+
+`app/orchestrator.py` (thread daemon, tick 20 s) : fenêtre dimanche → plan ; sinon reprise d'une nuit `in_progress` ; sinon à partir de `NIGHT_TIME` et jusqu'à `NIGHT_END` (07:00), pour la date du jour, entrée du plan ou nuit vide. `app/night_job.py` : verrou panel autour de la sonde et du téléchargement (un seul flux), étapes idempotentes journalisées dans `night_runs.work_json`, `night_utils.py` (nommage, publication atomique, déplacement `delme/echecs/` + `explication.txt`), `download.py` (reprise Range, progression), `mux.py` (ffprobe/mkvmerge, sélection des pistes, correction `--sync`, vérification structure et écoute finale). En cas d'échec, rien n'est publié, `status=failed`, module fautif en `error`.
 
 ### Fonctionnement du plan du dimanche (étape 2)
 

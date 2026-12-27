@@ -7,8 +7,8 @@ Dashboard local (réseau maison uniquement) et chaîne nocturne qui **enrichit l
 | Champ | Valeur |
 | --- | --- |
 | État | actif |
-| Phase | 2.0 — socle déployé, test mesuré, plan du dimanche livré |
-| Prochaine étape | Étape 3 — chaîne de nuit (téléchargement, fusion MKV, vérification, publication) |
+| Phase | 3.0 — socle déployé, plan du dimanche et chaîne de nuit livrés |
+| Prochaine étape | Étape 4 — onglet Reprise Plex (Inspecter, greffes, renommage / réétiquetage) |
 | Mise à jour | 2026-12-27 |
 
 ## Ce que fait le projet
@@ -111,7 +111,7 @@ Voir [unraid/xnight-v3.xml](unraid/xnight-v3.xml). **Aucune valeur secrète n'es
 | 0 | Socle : dépôt GitHub, schéma SQLite, dashboard deux onglets, schéma vivant, polling 3 s actif seulement quand l'onglet est visible et a le focus, Dockerfile + template Dynamix | **fait et déployé** sur l'Unraid (`http://192.168.0.2:8080`, `/healthz` 200, dashboard vérifié ; outillage conteneur vérifié : ffmpeg 7.1.6, mkvmerge v92.0, faster-whisper 1.2.1) |
 | 1 | Test mesuré d'un flux réel | **fait sur le flux fourni** (voir [docs/TEST-MESURE-STEP1.md](docs/TEST-MESURE-STEP1.md)) ; écoute mesurée sur le PC local, **à reconfirmer sur le Ryzen 7 3800X** dans le conteneur |
 | 2 | Catalogue, TMDB, plan du dimanche complet | **fait** : Xtream réel mesuré (208 catégories, 129 184 flux, 10 150 films FR candidats), TMDB avec cache, présence Plex, sélection équilibrée 2 anim / 5 films, pré-examen réel (qualité, 5 extraits max, règle C), plan + 3 suppléantes en base, affichage des fiches et remplacement par suppléante dans le dashboard, planificateur automatique dimanche 22:00 → 00:55 |
-| 3 | Chaîne de nuit complète | à faire |
+| 3 | Chaîne de nuit complète | **fait** : nuit à 01:00 (fenêtre 01:00–07:00), vérification Plex, examen réel, téléchargement reprenable par HTTP Range, fusion MKV (mkvmerge, correction de synchro ≤ 20 ms, repli ffmpeg), vérification finale (structure + écoute règle C), publication atomique à plat `Titre original (année).mkv`, échecs dans `delme/echecs/` + `explication.txt`, reprise après panne, historique des nuits dans le dashboard |
 | 4 | Onglet Reprise Plex complet | à faire |
 | 5 | Souhaits, Forcer, alerte IP, finitions | à faire |
 | Roadmap | Sous-titres externes ; point unique TV en direct + xnight ; conversion `.avi` | différé |
@@ -137,6 +137,19 @@ Flux testé : *Coyote vs Acme*, lien déclaré français. Rapport complet : [doc
 - **Planificateur** (`app/orchestrator.py`, `app/plan_job.py`) : démarre seul le dimanche entre `SUNDAY_START` (22:00) et `SUNDAY_END` (00:55), une fois par semaine (semaine du lundi suivant) ; si la fenêtre se termine, le plan est figé avec ce qui est accepté (`partial`/`empty`, nuits vides assumées).
 - **Dashboard** : fiches du plan (note, votes, date, flux, pré-examen mesuré, langue vérifiée, dossier Anime/Movies), suppléantes, remplacement par suppléante avant la nuit du film (`POST /api/plan/replace`, refusé si la nuit a commencé).
 - Variables optionnelles non secrètes : `PANEL_BASE_URL` (défaut mesuré `http://35920314.97qaz.com`), `WHISPER_MODEL` (`small`), `WHISPER_CPU_THREADS` (`8`).
+
+## Étape 3 — chaîne de nuit (fait le 2026-12-27)
+
+- **Déclenchement** (`app/orchestrator.py`) : à partir de `NIGHT_TIME` (01:00) et jusqu'à `NIGHT_END` (07:00, interne), une fois par date. Reprend d'abord toute nuit laissée `in_progress` par une panne. Si le plan de la semaine n'existe pas encore, l'outil reste « en attente du plan » ; une nuit sans film au plan est enregistrée `empty`.
+- **Étapes** (`app/night_job.py`) : `plex_check` (déjà dans Plex → rien) → `prepare` (déclinaison au catalogue, espace libre `MIN_FREE_GB`) → `probe` (résolution réelle ≥ 720p, audio) → `download` → `analyze` → `merge` → `verify` → `publish`. Chaque étape terminée est notée dans `night_runs.work_json`.
+- **Téléchargement reprenable** (`app/download.py`) : `WORK_DIR/downloads/<stream>.source.<ext>.part`, reprise par en-tête `Range` (206), débit et progression dans le module « Téléchargement » du schéma vivant.
+- **Fusion et synchronisation** (`app/mux.py`) : mkvmerge en priorité (repli ffmpeg), piste 1 audio français par défaut, VO si présente (langue d'origine TMDB), sous-titres français puis anglais s'ils sont étiquetés dans le flux ; une 2e passe `--sync` corrige un écart de départ résiduel (mesuré par ffprobe sur début de piste) ; **réussite si écart résiduel ≤ 20 ms**.
+- **Vérification finale** : structure du MKV (≥ 720p, piste française par défaut, écart ≤ 20 ms) et **écoute du fichier fusionné** (extraits 30 s, règle C, seuil 0,60) ; un forçage pourra remplacer ce verdict à l'étape 5.
+- **Publication atomique** : vers `Movies/` ou `Anime/`, à plat, `Titre original (année).mkv` (titre original s'il est latin, sinon titre anglais international) ; jamais d'écrasement ; `os.replace` avec repli copie temporaire + renommage dans le dossier cible. Plex scanne à son rythme.
+- **Échec** : rien n'est publié ; source partielle/entière et MKV fusionné déplacés dans `DELME_DIR/echecs/Titre (Année) — AAAA-MM-JJ/` avec `explication.txt` en français simple ; `night_runs.status = failed` ; pas de nouvelle tentative automatique le même jour ; module fautif affiché en rouge jusqu'à la nuit suivante.
+- **Reprise** : si le processus s'arrête en cours de nuit, le relancement reprend à la première étape non marquée ; un crash entre le déplacement final et l'écriture en base est détecté (fichier cible présent, source fusionnée absente) et conclu en succès sans doublon.
+- **Dashboard** : bloc « Dernières nuits et raisons » (publié / échec / déjà dans Plex / nuit vide, raison, dossier `delme`).
+- **Validé sur l'image réelle** : fusion MKV synthétique multi-pistes testée dans le conteneur avec mkvmerge v92 (pass 1 : résidu 23 ms → passe `--sync` → résidu 0,0 ms) ; 41 tests unitaires/intégration.
 
 ## Déploiement sur l'Unraid (fait le 2026-12-26)
 
