@@ -18,7 +18,9 @@ from .config import Config
 from .db import set_module_status, utc_now
 from .download import DownloadError, download_stream, fmt_bytes
 from .gateway import PanelGateway
-from .mux import (MuxError, merge_tracks, probe_media, select_tracks, verify_language_file,
+from . import mux as mux_mod
+from .mux import (MAX_RESIDUAL_MS, MuxError, compute_sync_shifts_from_output, merge_tracks,
+                  output_residuals, probe_media, select_tracks, verify_language_file,
                   verify_output_structure)
 from .night_store import create_night_run, get_night_run, update_night_run
 from .night_utils import move_failed_artifacts, publish_atomic, publish_filename
@@ -219,9 +221,24 @@ def run_night_job(config: Config, night_date: str, entry: dict | None = None,
                 _status(state_dir, "synchro_fusion", "working", "Fusion MKV — " + title)
                 local_probe = probe_media(work["source_path"])
                 sel = select_tracks(local_probe, entry.get("original_language"))
-                merge_tracks(work["source_path"], merged, sel,
-                             title=str(orig_title) + " (" + str(year) + ")",
-                             original_language=entry.get("original_language"))
+                shifts = None
+                for attempt in range(2):
+                    kwargs = {"sync_shifts_ms": shifts} if shifts else {}
+                    merge_tracks(work["source_path"], merged, sel,
+                                 title=str(orig_title) + " (" + str(year) + ")",
+                                 original_language=entry.get("original_language"), **kwargs)
+                    res = output_residuals(probe_media(merged))
+                    max_res = res.get("max_residual_ms")
+                    work["sync_pass"] = {"attempt": attempt + 1, "residual_ms": res.get("residual_ms"),
+                                         "max_residual_ms": max_res}
+                    if max_res is None or max_res <= MAX_RESIDUAL_MS:
+                        break
+                    if attempt == 0 and mux_mod.find_tool("mkvmerge"):
+                        shifts = compute_sync_shifts_from_output(probe_media(merged), sel)
+                        if not shifts:
+                            break
+                    else:
+                        break
                 work["merged_path"] = str(merged)
                 mark("merge")
                 _status(state_dir, "synchro_fusion", "idle")

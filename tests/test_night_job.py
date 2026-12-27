@@ -71,7 +71,7 @@ def patch_pipeline(monkeypatch, calls, lang_ok=True):
         return {"video": {"index": 0}, "audio_fr": {"index": 1}, "audio_vo": None,
                 "subs_fr": [], "subs_en": [], "audio_all": [{"index": 1, "tags": {}}], "subtitles_all": []}
 
-    def fake_merge(src, dst, selection, title, original_language=None):
+    def fake_merge(src, dst, selection, title, original_language=None, **kwargs):
         calls.append("merge")
         Path(dst).parent.mkdir(parents=True, exist_ok=True)
         Path(dst).write_bytes(b"merged-mkv-" + str(title).encode())

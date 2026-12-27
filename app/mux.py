@@ -98,7 +98,7 @@ def select_tracks(probe: dict, original_language: str | None) -> dict:
 
 
 def merge_tracks(src: str | Path, dst: str | Path, selection: dict, title: str,
-                 original_language: str | None = None) -> None:
+                 original_language: str | None = None, sync_shifts_ms: dict | None = None) -> None:
     dst = Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
     if dst.exists():
@@ -125,6 +125,9 @@ def merge_tracks(src: str | Path, dst: str | Path, selection: dict, title: str,
             cmd += ["--language", f"{s['index']}:fra", "--default-track-flag", f"{s['index']}:no"]
         for s in (selection.get("subs_en") or []):
             cmd += ["--language", f"{s['index']}:eng", "--default-track-flag", f"{s['index']}:no"]
+        for tid, shift in (sync_shifts_ms or {}).items():
+            if abs(float(shift)) >= 0.001:
+                cmd += ["--sync", f"{int(tid)}:{float(shift):.3f}"]
         order = [f"0:{vid}"] + [f"0:{x}" for x in audio_ids] + [f"0:{x}" for x in sub_ids]
         cmd += ["--track-order", ",".join(order), str(src)]
     else:
@@ -151,6 +154,37 @@ def merge_tracks(src: str | Path, dst: str | Path, selection: dict, title: str,
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, encoding="utf-8", errors="replace")
     if proc.returncode != 0 or not dst.exists():
         raise MuxError("fusion impossible (outil " + ("mkvmerge" if mkvmerge else "ffmpeg") + ", code " + str(proc.returncode) + ")")
+
+
+def output_residuals(probe: dict) -> dict:
+    groups = classify_streams(probe)
+    if not groups["video"]:
+        return {"max_residual_ms": None, "residual_ms": {}}
+    vstart = _start(groups["video"][0])
+    res = {}
+    for st in groups["audio"] + groups["subtitles"]:
+        res[str(st.get("index"))] = round((_start(st) - vstart) * 1000.0, 3)
+    max_abs = max((abs(v) for v in res.values()), default=0.0)
+    return {"max_residual_ms": max_abs, "residual_ms": res}
+
+
+def compute_sync_shifts_from_output(out_probe: dict, selection: dict) -> dict:
+    """Decalage (ms) a appliquer a chaque piste source (id mkvmerge) pour annuler le residuel."""
+    groups = classify_streams(out_probe)
+    if not groups["video"]:
+        return {}
+    vstart = _start(groups["video"][0])
+    out_tracks = groups["audio"] + groups["subtitles"]
+    src_ids = [int(selection["audio_fr"]["index"])]
+    if selection.get("audio_vo"):
+        src_ids.append(int(selection["audio_vo"]["index"]))
+    src_ids += [int(s["index"]) for s in (selection.get("subs_fr") or []) + (selection.get("subs_en") or [])]
+    shifts = {}
+    for tid, st in zip(src_ids, out_tracks):
+        residual = (_start(st) - vstart) * 1000.0
+        if abs(residual) >= 0.001:
+            shifts[tid] = round(-residual, 3)
+    return shifts
 
 
 def verify_output_structure(path: str | Path) -> dict:
