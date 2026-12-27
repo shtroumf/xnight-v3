@@ -223,6 +223,13 @@ def create_app(config: Config) -> FastAPI:
                                                     "vote_average", "vote_count", "poster_path", "overview")})
             if len(results) >= 10:
                 break
+        # Secours : si un resultat n'a ni affiche ni description, on complete par la fiche du film.
+        for r in results:
+            if not r.get("poster_path") or not r.get("overview"):
+                extra = tmdb.movie_details(int(r["id"]), "fr-FR") or {}
+                for k in ("poster_path", "overview"):
+                    if not r.get(k) and extra.get(k):
+                        r[k] = extra.get(k)
         return JSONResponse({"results": results}, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/wishes")

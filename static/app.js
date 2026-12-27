@@ -559,13 +559,8 @@
     const card = $("tmdb-hover-card");
     const img = $("tmdb-hover-poster");
     const poster = link.dataset.poster || "";
-    if (poster) {
-      img.src = "https://image.tmdb.org/t/p/w200" + poster;
-      img.style.display = "block";
-    } else {
-      img.removeAttribute("src");
-      img.style.display = "none";
-    }
+    img.style.visibility = poster ? "visible" : "hidden";
+    if (poster) img.src = "https://image.tmdb.org/t/p/w200" + poster;
     $("tmdb-hover-title").textContent = link.dataset.title || "";
     $("tmdb-hover-overview").textContent = link.dataset.overview || "Pas de description disponible.";
     card.classList.remove("hidden");

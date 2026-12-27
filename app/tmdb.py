@@ -65,9 +65,10 @@ class TmdbClient:
             self._last_call = time.monotonic()
 
     def search_movie(self, query: str, year: int | None = None) -> list[dict]:
-        key = normalize_title(query) + "|" + (str(year) if year else "")
+        # v2 : les anciennes entrees de cache peuvent dater d'avant poster_path/overview.
+        key = "v2|" + normalize_title(query) + "|" + (str(year) if year else "")
         cached = self._cache_get(key)
-        if cached is not None:
+        if cached is not None and all(("poster_path" in it and "overview" in it) for it in cached):
             return cached
         params = {"api_key": self._key, "query": query, "language": "fr-FR", "include_adult": "false"}
         if year:
@@ -95,7 +96,7 @@ class TmdbClient:
         return results
 
     def movie_details(self, tmdb_id: int, language: str = "en-US") -> dict | None:
-        key = "details:" + str(int(tmdb_id)) + ":" + language
+        key = "v2:details:" + str(int(tmdb_id)) + ":" + language
         cached = self._cache_get(key)
         if cached is not None:
             return cached or None
@@ -118,7 +119,7 @@ class TmdbClient:
             data = r.json() or {}
             item = {k: data.get(k) for k in ("id", "title", "original_title", "release_date",
                                              "vote_average", "vote_count", "popularity",
-                                             "original_language", "genre_ids")}
+                                             "original_language", "genre_ids", "poster_path", "overview")}
             self._cache_put(key, item)
             return item
         return None
