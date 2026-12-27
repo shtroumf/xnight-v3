@@ -50,6 +50,22 @@ def select_panel(decls: list[dict]) -> dict:
 def evaluate_film(summary: dict, local_path, decls: list[dict]) -> dict | None:
     sel = select_panel(decls)
     usable = sel["usable"]
+    is_avi = str(local_path).lower().endswith(".avi") or str(summary.get("container") or "").lower() == "avi"
+    if is_avi:
+        return {
+            "rating_key": str(summary["rating_key"]), "library": summary.get("library"),
+            "plex_title": summary.get("title"), "original_title": summary.get("original_title"),
+            "year": summary.get("year"), "tmdb_id": summary.get("tmdb_id"),
+            "file_path": summary.get("file_path"), "local_path": str(local_path),
+            "container": summary.get("container"), "width": summary.get("width"),
+            "height": summary.get("height"), "bitrate_kbps": summary.get("bitrate_kbps"),
+            "video_codec": summary.get("video_codec"), "audio": summary.get("audio") or [],
+            "subtitles": summary.get("subtitles") or [],
+            "panel_match": {"declinaisons_count": len(usable)},
+            "status": "non_traité", "cases": [],
+            "signals": [{"key": "avi", "gesture": None, "label": "Non traité (format .avi)", "candidate": None}],
+            "actions": [],
+        }
     if not usable:
         return None
     audio = summary.get("audio") or []
@@ -143,7 +159,12 @@ def run_inspection(config: Config, max_items: int | None = None, max_workers: in
         unmatched = 0
         for idx, (lib, it) in enumerate(all_items, 1):
             decls = match_declinaisons(state, it.get("title"), it.get("originalTitle"), it.get("year"))
-            if decls:
+            file_l = ""
+            try:
+                file_l = ((it.get("Media") or [{}])[0].get("Part") or [{}])[0].get("file") or ""
+            except Exception:
+                file_l = ""
+            if decls or str(file_l).lower().endswith(".avi"):
                 matched.append((lib, it, decls))
             else:
                 unmatched += 1

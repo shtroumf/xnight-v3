@@ -285,8 +285,11 @@
     });
     if (ln.status === "améliorable") {
       buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="assemble">' + esc(GESTURE_LABELS.assemble) + "</button>");
+      buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="relabel">' + esc(GESTURE_LABELS.relabel) + "</button>");
     }
-    buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="relabel">' + esc(GESTURE_LABELS.relabel) + "</button>");
+    if (ln.status === "signalé") {
+      buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="relabel">' + esc(GESTURE_LABELS.relabel) + "</button>");
+    }
     const result = ln.result_status
       ? '<div class="result-line ' + esc(ln.result_status) + '">' + (ln.result_status === "success" ? "✓ " : ln.result_status === "failed" ? "✗ " : "… ") + esc(ln.result_message || "") + "</div>"
       : "";

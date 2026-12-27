@@ -7,8 +7,8 @@ Dashboard local (réseau maison uniquement) et chaîne nocturne qui **enrichit l
 | Champ | Valeur |
 | --- | --- |
 | État | actif |
-| Phase | 3.0 — socle déployé, plan du dimanche et chaîne de nuit livrés |
-| Prochaine étape | Étape 4 — onglet Reprise Plex (Inspecter, greffes, renommage / réétiquetage) |
+| Phase | 4.0 — socle, plan du dimanche, chaîne de nuit et reprise Plex livrés |
+| Prochaine étape | Étape 5 — souhaits, forçage (confirmation), alerte IP, finitions |
 | Mise à jour | 2026-12-27 |
 
 ## Ce que fait le projet
@@ -112,7 +112,7 @@ Voir [unraid/xnight-v3.xml](unraid/xnight-v3.xml). **Aucune valeur secrète n'es
 | 1 | Test mesuré d'un flux réel | **fait sur le flux fourni** (voir [docs/TEST-MESURE-STEP1.md](docs/TEST-MESURE-STEP1.md)) ; écoute mesurée sur le PC local, **à reconfirmer sur le Ryzen 7 3800X** dans le conteneur |
 | 2 | Catalogue, TMDB, plan du dimanche complet | **fait** : Xtream réel mesuré (208 catégories, 129 184 flux, 10 150 films FR candidats), TMDB avec cache, présence Plex, sélection équilibrée 2 anim / 5 films, pré-examen réel (qualité, 5 extraits max, règle C), plan + 3 suppléantes en base, affichage des fiches et remplacement par suppléante dans le dashboard, planificateur automatique dimanche 22:00 → 00:55 |
 | 3 | Chaîne de nuit complète | **fait** : nuit à 01:00 (fenêtre 01:00–07:00), vérification Plex, examen réel, téléchargement reprenable par HTTP Range, fusion MKV (mkvmerge, correction de synchro ≤ 20 ms, repli ffmpeg), vérification finale (structure + écoute règle C), publication atomique à plat `Titre original (année).mkv`, échecs dans `delme/echecs/` + `explication.txt`, reprise après panne, historique des nuits dans le dashboard |
-| 4 | Onglet Reprise Plex complet | à faire |
+| 4 | Onglet Reprise Plex complet | **fait** : « Inspecter » à la demande (sections Plex Movies + Anime, métadonnées Plex en cache SQLite, comparaison au catalogue panel déclaré), cas améliorables + cas signalés, gestes de greffe audio/vidéo/sous-titres/VO, assemblage, réétiquetage avec écoute, renommage `Titre original (année).mkv` avec aperçu avant validation, sauvegarde de l'original dans `delme/remplaces/`, échecs dans `delme/echecs/` |
 | 5 | Souhaits, Forcer, alerte IP, finitions | à faire |
 | Roadmap | Sous-titres externes ; point unique TV en direct + xnight ; conversion `.avi` | différé |
 
@@ -150,6 +150,16 @@ Flux testé : *Coyote vs Acme*, lien déclaré français. Rapport complet : [doc
 - **Reprise** : si le processus s'arrête en cours de nuit, le relancement reprend à la première étape non marquée ; un crash entre le déplacement final et l'écriture en base est détecté (fichier cible présent, source fusionnée absente) et conclu en succès sans doublon.
 - **Dashboard** : bloc « Dernières nuits et raisons » (publié / échec / déjà dans Plex / nuit vide, raison, dossier `delme`).
 - **Validé sur l'image réelle** : fusion MKV synthétique multi-pistes testée dans le conteneur avec mkvmerge v92 (pass 1 : résidu 23 ms → passe `--sync` → résidu 0,0 ms) ; 41 tests unitaires/intégration.
+
+## Étape 4 — onglet Reprise Plex (fait le 2026-12-27)
+
+- **Inspection à ta demande** (`app/repair_inspect.py`, `app/plex_library.py`) : lit les sections Plex **Movies** et **Anime** (liste rapide, puis métadonnées détaillées par film avec cache SQLite `plex_item_cache`), les compare au catalogue panel déclaré (titres normalisés Plex + original, année ±1). Rien ne tourne en fond : le bouton `Inspecter` lance une tâche unique avec progression dans le module « Inspection Plex ».
+- **Cas améliorables** : image supérieure déclarée (4K/FHD contre résolution actuelle) ; canaux audio français potentiellement supérieurs (si tu as du stéréo français et que le panel déclare un flux FR — mesuré au geste) ; absence de piste française alors que le panel en déclare une ; absence de sous-titres FR/EN alors que le panel en déclare. **Cas signalés seulement** : version originale absente ; sous-titres FR sans voix FR.
+- **Gestes** (`app/repair_actions.py`) : `add_fr_audio` (greffer la piste française, vérifiée par écoute règle C), `improve_audio` (remplacer la piste française par celle du panel, mesurée), `improve_video` (image panel mesurée > ta résolution **et** débit ≥ ton débit ; conserve tes pistes audio/sous-titres), `add_fr_subs` (sous-titres FR/EN du flux panel), `add_vo` (version originale), `assemble` (meilleure vidéo + audio français vérifié + sous-titres du panel), `relabel` (écoute de chaque piste audio du fichier et correction des étiquettes de langue). Chaque geste **télécharge sous verrou panel**, assemble avec ffmpeg sans réencodage, corrige les offsets de départ par une 2e passe (`-itsoffset`, résidu mesuré ≤ 20 ms), revérifie le MKV produit, puis remplace le fichier uniquement si tout est conforme.
+- **Aucun film effacé** : l'original est déplacé dans `delme/remplaces/Titre (Année) — AAAA-MM-JJ/` avant la mise en place ; en cas d'échec, il reste intact et les fichiers temporaires/panel vont dans `delme/echecs/Titre (Année) — reparation <geste> — AAAA-MM-JJ/` avec `explication.txt`. Résultat de chaque geste affiché sur la ligne (succès/échec + raison).
+- **Renommage** (`app/repair_rename.py`) : bouton « Préparer les renommages » → aperçu `ancien → Titre original (année).mkv` (TMDB ID récupéré dans Plex via `includeGuids`, titre original latin sinon titre anglais international TMDB) ; validation film par film ou globale. Fichier cible à plat dans `Movies/` ou `Anime/` ; refuse d'écraser une destination occupée. **Conseil : fais d'abord un film pilote et vérifie son historique dans Plex après son scan** (À CONFIRMER selon ta version de Plex).
+- **Variables optionnelles** : `PLEX_REPAIR_SECTIONS` (défaut `Movies,Anime`) ; `.avi` reste hors périmètre (« non traité » : tout MKV/MP4/AVI présent dans les sections est inspecté, mais les gestes ne convertissent pas les vieux `.avi` ; à confirmer selon les fichiers rencontrés).
+- **Validé sur l'image réelle** : assemblage ffmpeg multi-entrées + correction d'offset testé dans le conteneur (2 entrées audio, résidu 0,0 ms, pistes `fra` + `eng`, vérification structure OK) ; inspection réelle testée sur 25 films Plex (17 trouvés au panel, 10 lignes : 8 améliorables, 2 signalés) ; **52 tests passent**.
 
 ## Déploiement sur l'Unraid (fait le 2026-12-26)
 

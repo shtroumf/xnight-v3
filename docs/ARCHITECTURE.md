@@ -67,7 +67,15 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | `modules` | État vivant des 16 modules : `status` ∈ `idle`, `working`, `waiting`, `error`, `activity`, `progress` (0–1), `updated_at` (UTC) |
 | `ip_events` | Changements d'IPv4 publique : `old_ip`, `new_ip`, `detected_at`, `acknowledged_at` |
 
-Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`, migrée avec `original_language` en v3), `plan_rejects`. Étape 3 (schéma v3) : `night_runs` (une ligne par date : statut `in_progress`/`success`/`failed`/`already_present`/`empty`, étape, raison, chemins publié/delme, `work_json` pour la reprise). Tables prévues aux étapes 4–5 (souhaits, inspection Plex, journal) : ajoutées par migration dans `init_db`.
+Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`, migrée avec `original_language` en v3), `plan_rejects`. Étape 3 (schéma v3) : `night_runs` (une ligne par date : statut `in_progress`/`success`/`failed`/`already_present`/`empty`, étape, raison, chemins publié/delme, `work_json` pour la reprise). Étape 4 (schéma v4) : `plex_item_cache` (métadonnées détaillées Plex par ratingKey + updatedAt), `repair_runs`, `repair_lines` (une ligne par film améliorable ou signalé, cases/signaux/panel_match JSON, résultat du geste), `rename_proposals` (aperçu ancien → nouveau, statut). Tables prévues à l'étape 5 (souhaits, forçage, journal) : ajoutées par migration dans `init_db`.
+
+### Reprise Plex (étape 4)
+
+- `app/plex_library.py` : sections Movies/Anime, liste `/library/sections/{key}/all`, détail `/library/metadata/{id}?includeStreams=1&includeGuids=1` (cache SQLite), résolution des chemins Plex `/mnt/unraid/Videos/<section>/...` vers `/media/movies` ou `/media/anime`.
+- `app/repair_inspect.py` : matching catalogue par titre normalisé/année ±1, évaluation des cas et signaux, sauvegarde des lignes.
+- `app/repair_actions.py` : gestes exécutés en tâche de fond unique (verrou applicatif), sous verrou panel ; assemblage ffmpeg multi-entrées sans réencodage, 2e passe `-itsoffset` si résidu > 20 ms, vérification (structure + écoute pour l'audio français), remplacement avec sauvegarde `delme/remplaces/`.
+- `app/repair_rename.py` : propositions de renommage via TMDB (titre original latin sinon anglais international), application film par film ou globale, jamais d'écrasement.
+- Endpoints : `POST /api/repair/inspect`, `POST /api/repair/action`, `POST /api/repair/renames/prepare`, `POST /api/repair/renames/apply`, `GET /api/repair/renames`.
 
 ### Chaîne de nuit (étape 3)
 
