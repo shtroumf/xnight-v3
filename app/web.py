@@ -17,8 +17,11 @@ from .architecture import GROUPS
 from .config import Config
 import sqlite3
 
+from urllib.parse import quote
+
 from .catalog_parse import normalize_title
 from .catalog_query import get_streams_by_id
+from .catalogue_view import build_catalogue_payload
 from .db import (
     connect,
     get_active_ip_alert,
@@ -217,7 +220,7 @@ def create_app(config: Config) -> FastAPI:
                 continue
             seen.add(it["id"])
             results.append({k: it.get(k) for k in ("id", "title", "original_title", "release_date",
-                                                    "vote_average", "vote_count")})
+                                                    "vote_average", "vote_count", "poster_path", "overview")})
             if len(results) >= 10:
                 break
         return JSONResponse({"results": results}, headers={"Cache-Control": "no-store"})
@@ -273,6 +276,18 @@ def create_app(config: Config) -> FastAPI:
             d.pop("ext", None)
             results.append(d)
         return JSONResponse({"results": results, "total": total}, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/catalogue")
+    def api_catalogue() -> JSONResponse:
+        payload = build_catalogue_payload(config)
+        if config.panel_stream_user and config.panel_stream_pass:
+            prefixe = (config.panel_base_url.rstrip("/") + "/movie/" +
+                       quote(config.panel_stream_user, safe="") + "/" +
+                       quote(config.panel_stream_pass, safe="") + "/")
+            payload["panel"] = {"prefixe": prefixe}
+        else:
+            payload["panel"] = {"raison": "Identifiants de flux panel non configurés"}
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/force")
     def api_force(req: ForceRequest) -> JSONResponse:

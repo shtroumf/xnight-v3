@@ -36,6 +36,12 @@
     });
     $("panel-acquisition").classList.toggle("hidden", name !== "acquisition");
     $("panel-reprise").classList.toggle("hidden", name !== "reprise");
+    $("panel-catalogue").classList.toggle("hidden", name !== "catalogue");
+    if (name === "catalogue") {
+      loadCatalogue();
+    } else {
+      $("catalog-menu").classList.add("hidden");
+    }
   }
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => selectTab(btn.dataset.tab));
@@ -509,8 +515,17 @@
   });
 
   // --- Souhaits, catalogue, forçage, acquittement IP ---
-  let catalogResults = [];
-  let ctxStreamIndex = null;
+  let CTX_FLUX = null;
+  const CAT = { prefixe: null, lines: [], vues: [], filtres: ["", "", "", "", "", ""], tri: { col: 0, dir: 1 }, page: 0, taille: 100, loaded: false, loading: false };
+
+  function plier(texte) {
+    return String(texte == null ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  }
+
+  function declTexte(brut) {
+    const [qualite, langue, id] = String(brut).split("|");
+    return qualite + " " + langue + " #" + id;
+  }
 
   $("ip-alert").addEventListener("click", async (ev) => {
     if (!ev.target.closest("#ip-ack-btn")) return;
@@ -528,11 +543,49 @@
       if (!res.ok && data.error) throw new Error(data.error);
       const results = data.results || [];
       if (!results.length) { root.innerHTML = '<p class="muted">Aucun résultat TMDB.</p>'; return; }
-      root.innerHTML = results.map((r) => '<div class="wish-result"><div><strong>' + esc(r.title || r.original_title) + "</strong> (" + esc(String(r.release_date || "").slice(0, 4) || "?") + ') <div class="meta">' +
-        (r.vote_average != null ? "TMDB " + Number(r.vote_average).toFixed(1) + "/10 (" + Number(r.vote_count || 0) + " votes)" : "") + "</div></div>" +
-        '<button class="btn wish-add-btn" data-id="' + esc(r.id) + '">Demander</button></div>').join("");
+      root.innerHTML = results.map((r) => {
+        const year = String(r.release_date || "").slice(0, 4) || "?";
+        const url = "https://www.themoviedb.org/movie/" + encodeURIComponent(r.id) + "?language=fr-CA";
+        return '<div class="wish-result"><div class="wish-main">' +
+          '<a class="tmdb-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-title="' + esc((r.title || r.original_title || "") + " (" + year + ")") +
+          '" data-poster="' + esc(r.poster_path || "") + '" data-overview="' + esc(r.overview || "") + '">' + esc(r.title || r.original_title) + " (" + esc(year) + ")</a>" +
+          '<div class="meta">' + (r.vote_average != null ? "TMDB " + Number(r.vote_average).toFixed(1) + "/10 (" + Number(r.vote_count || 0) + " votes)" : "") + "</div></div>" +
+          '<button class="btn wish-add-btn" data-id="' + esc(r.id) + '">Demander</button></div>';
+      }).join("");
     } catch (err) { root.innerHTML = '<p class="muted">Recherche impossible : ' + esc(err.message) + "</p>"; }
   }
+
+  function showTmdbHover(link) {
+    const card = $("tmdb-hover-card");
+    const img = $("tmdb-hover-poster");
+    const poster = link.dataset.poster || "";
+    if (poster) {
+      img.src = "https://image.tmdb.org/t/p/w200" + poster;
+      img.style.display = "block";
+    } else {
+      img.removeAttribute("src");
+      img.style.display = "none";
+    }
+    $("tmdb-hover-title").textContent = link.dataset.title || "";
+    $("tmdb-hover-overview").textContent = link.dataset.overview || "Pas de description disponible.";
+    card.classList.remove("hidden");
+    const rect = link.getBoundingClientRect();
+    const cw = card.offsetWidth || 340, ch = card.offsetHeight || 160;
+    let left = Math.min(rect.left, window.innerWidth - cw - 10);
+    left = Math.max(10, left);
+    let top = rect.bottom + 8;
+    if (top + ch > window.innerHeight - 10) top = Math.max(10, rect.top - ch - 8);
+    card.style.left = left + "px";
+    card.style.top = top + "px";
+  }
+  $("wish-results").addEventListener("mouseover", (ev) => {
+    const link = ev.target.closest(".tmdb-link");
+    if (link) showTmdbHover(link);
+  });
+  $("wish-results").addEventListener("mouseout", (ev) => {
+    if (ev.target.closest(".tmdb-link")) $("tmdb-hover-card").classList.add("hidden");
+  });
+  window.addEventListener("scroll", () => $("tmdb-hover-card").classList.add("hidden"), true);
   $("wish-search-btn").addEventListener("click", searchWishes);
   $("wish-search-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter") searchWishes(); });
   $("wish-results").addEventListener("click", async (ev) => {
@@ -553,48 +606,172 @@
     try { const data = await postJson("/api/wishes/cancel", { wish_id: Number(btn.dataset.id) }); renderState(data); } catch (err) { btn.disabled = false; }
   });
 
-  async function searchCatalog() {
-    const q = $("catalog-search-input").value.trim();
-    if (q.length < 2) return;
-    const root = $("catalog-results");
-    $("catalog-message").textContent = "";
-    root.innerHTML = '<p class="muted">Recherche dans le catalogue du dimanche…</p>';
+  async function loadCatalogue(force) {
+    if (CAT.loading) return;
+    if (CAT.loaded && !force) return;
+    CAT.loading = true;
+    $("catalog-meta").textContent = "Chargement du catalogue…";
     try {
-      const res = await fetch("/api/catalog/search?q=" + encodeURIComponent(q), { cache: "no-store" });
+      const res = await fetch("/api/catalogue", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
-      catalogResults = data.results || [];
-      if (!catalogResults.length) { root.innerHTML = '<p class="muted">Aucun résultat (le catalogue est rafraîchi le dimanche).</p>'; return; }
-      let head = '<p class="muted">' + (data.total || catalogResults.length) + " résultat(s)" + ((data.total || 0) > catalogResults.length ? " — " + catalogResults.length + " premiers affichés" : "") + ". Clic droit sur un flux pour copier le lien ou forcer.</p>";
-      root.innerHTML = head + catalogResults.map((r, i) => {
-        const lang = r.language_hint === "vf" ? "FR déclaré" : r.language_hint === "vostfr" ? "VOSTFR" : (r.language_hint || "?");
-        return '<div class="catalog-item" data-index="' + i + '"><div><strong>' + esc(r.parsed_title || r.name) + "</strong> (" + esc(r.parsed_year || "?") + ') <span class="badge lang">' + esc(lang) + '</span> <span class="badge sub">' + esc(r.quality_hint || "qualité ?") + '</span><div class="meta">' + esc(r.name) + " · n° " + esc(r.stream_id) + "</div></div></div>";
-      }).join("");
-    } catch (err) { root.innerHTML = '<p class="muted">Recherche impossible : ' + esc(err.message) + "</p>"; }
+      const meta = data.catalogue || {};
+      CAT.prefixe = data.panel && data.panel.prefixe ? data.panel.prefixe : null;
+      if (data.panel && data.panel.raison) {
+        $("catalogue-banner").textContent = data.panel.raison;
+        $("catalogue-banner").classList.remove("hidden");
+      } else if (meta.perime) {
+        $("catalogue-banner").textContent = "Catalogue du " + (meta.fetched_at || "?") + " : le plan du dimanche n'a pas tourné depuis plus de sept jours. La recherche reste disponible, les décisions du plan peuvent être périmées.";
+        $("catalogue-banner").classList.remove("hidden");
+      } else if (!meta.present) {
+        $("catalogue-banner").textContent = "Catalogue vide pour l'instant : il sera rempli par le premier plan du dimanche (22:00).";
+        $("catalogue-banner").classList.remove("hidden");
+      } else {
+        $("catalogue-banner").classList.add("hidden");
+      }
+      const when = String(meta.fetched_at || "").slice(0, 16).replace("T", " ");
+      $("catalog-meta").textContent = meta.present
+        ? "Catalogue du " + when + " UTC · " + Number(meta.entrees || 0).toLocaleString("fr-FR") + " déclinaisons · " + Number(meta.lignes || 0).toLocaleString("fr-FR") + " films · " + Number((data.bibliotheque || {}).items || 0).toLocaleString("fr-FR") + " films présents dans Plex."
+        : "Catalogue du panel vide — il est rafraîchi par le plan du dimanche.";
+      CAT.lines = data.lignes || [];
+      CAT.vues = CAT.lines.map((brut) => {
+        const textes = [brut.t, brut.y == null ? "" : String(brut.y), (brut.q || []).join(", "),
+          (brut.l || []).join(", "), (brut.d || []).map(declTexte).join(" · "),
+          brut.c ? "inventorié " + brut.c : ""];
+        return { brut, plies: textes.map(plier) };
+      });
+      try { CAT.taille = Number(localStorage.getItem("xnight.catalogue.taille")) || 100; } catch (e) { /* ignore */ }
+      $("catalog-taille").value = String(CAT.taille);
+      CAT.loaded = true;
+      CAT.page = 0;
+      drawCatalogue();
+    } catch (err) {
+      $("catalog-meta").textContent = "Catalogue inaccessible : " + err.message;
+    } finally {
+      CAT.loading = false;
+    }
   }
-  $("catalog-search-btn").addEventListener("click", searchCatalog);
-  $("catalog-search-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter") searchCatalog(); });
+  const ID_VALIDE = /^\d+$/;
+  const EXT_VALIDE = /^[A-Za-z0-9]{1,8}$/;
 
-  $("catalog-results").addEventListener("contextmenu", (ev) => {
-    const item = ev.target.closest(".catalog-item");
-    if (!item) return;
+  function liensCatalogue(decls) {
+    return (decls || []).map((brut) => {
+      const parties = String(brut).split("|");
+      const qualite = parties[0], langue = parties[1], id = parties[2], ext = parties[3];
+      const texte = qualite + " " + langue + " #" + id;
+      if (!CAT.prefixe || !ID_VALIDE.test(id || "") || !EXT_VALIDE.test(ext || "")) return esc(texte);
+      const url = CAT.prefixe + id + "." + ext;
+      const titre = "flux #" + id + " — clic droit : copier l'adresse pour VLC ou forcer le téléchargement";
+      return '<a class="flux" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-flux="' + esc(id) + '" data-libelle="' + esc(texte) + '" title="' + esc(titre) + '">' + esc(texte) + "</a>";
+    }).join(" · ");
+  }
+
+  function filtrerCatalogue() {
+    const actifs = CAT.filtres.map((t, i) => ({ i, t: plier(t.trim()) })).filter((x) => x.t.length > 0);
+    if (!actifs.length) return CAT.vues;
+    return CAT.vues.filter((v) => actifs.every((x) => v.plies[x.i].includes(x.t)));
+  }
+
+  function comparerCatalogue(a, b) {
+    const col = CAT.tri.col;
+    if (col === 1) {
+      const ay = a.brut.y == null ? -1 : a.brut.y, by = b.brut.y == null ? -1 : b.brut.y;
+      return (ay - by) * CAT.tri.dir;
+    }
+    const x = a.plies[col], y = b.plies[col];
+    if (x === y) return String(a.brut.t).localeCompare(String(b.brut.t), "fr");
+    return (x < y ? -1 : 1) * CAT.tri.dir;
+  }
+
+  function drawCatalogue() {
+    const retenues = filtrerCatalogue().slice().sort(comparerCatalogue);
+    const pages = Math.max(1, Math.ceil(retenues.length / CAT.taille));
+    CAT.page = Math.min(Math.max(0, CAT.page), pages - 1);
+    const debut = CAT.page * CAT.taille;
+    const fenetre = retenues.slice(debut, debut + CAT.taille);
+    $("catalog-body").innerHTML = fenetre.map((v) => {
+      const b = v.brut;
+      const annee = b.y == null ? '<span class="vide">—</span>' : esc(b.y);
+      const pastille = b.c ? '<span class="pastille" title="' + esc(b.c) + ' — rapproché par titre + année">inventorié</span>' : '<span class="vide">—</span>';
+      return '<tr data-titre="' + esc(b.t || "") + '" data-annee="' + (b.y == null ? "" : esc(b.y)) + '">' +
+        '<td class="titre-cell">' + esc(b.t || "") + "</td><td>" + annee + "</td><td>" + esc((b.q || []).join(", ")) +
+        "</td><td>" + esc((b.l || []).join(", ")) + '</td><td class="decl-cell">' + liensCatalogue(b.d) + "</td><td>" + pastille + "</td></tr>";
+    }).join("");
+    $("catalog-compteur").textContent = retenues.length.toLocaleString("fr-FR") + " film(s) sur " + CAT.vues.length.toLocaleString("fr-FR") +
+      " · " + (debut + (fenetre.length ? 1 : 0)).toLocaleString("fr-FR") + "–" + (debut + fenetre.length).toLocaleString("fr-FR");
+    $("catalog-page").textContent = "page " + (CAT.page + 1) + " / " + pages;
+    $("catalog-prev").disabled = CAT.page === 0;
+    $("catalog-next").disabled = CAT.page >= pages - 1;
+    document.querySelectorAll("#catalog-table thead tr.catalog-head th").forEach((th, idx) => {
+      const old = th.querySelector(".sens"); if (old) old.remove();
+      if (idx === CAT.tri.col) {
+        const s = document.createElement("span"); s.className = "sens"; s.textContent = CAT.tri.dir === 1 ? " ▲" : " ▼"; th.appendChild(s);
+      }
+    });
+  }
+
+  async function copierTexte(texte) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try { await navigator.clipboard.writeText(texte); return true; } catch (e) { /* repli ci-dessous */ }
+    }
+    const zone = document.createElement("textarea");
+    zone.value = texte; zone.setAttribute("readonly", ""); zone.style.position = "fixed"; zone.style.opacity = "0";
+    document.body.appendChild(zone); zone.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    zone.remove();
+    return ok;
+  }
+
+  document.querySelectorAll("#catalog-table tr.catalog-filters input").forEach((champ) => {
+    let minuteur = null;
+    champ.addEventListener("input", () => {
+      clearTimeout(minuteur);
+      minuteur = setTimeout(() => { CAT.filtres[Number(champ.dataset.filter)] = champ.value; CAT.page = 0; drawCatalogue(); }, 120);
+    });
+  });
+  document.querySelectorAll("#catalog-table tr.catalog-head th").forEach((th) => {
+    th.addEventListener("click", () => {
+      const col = Number(th.dataset.col);
+      CAT.tri = (col === CAT.tri.col) ? { col, dir: -CAT.tri.dir } : { col, dir: 1 };
+      CAT.page = 0; drawCatalogue();
+    });
+  });
+  $("catalog-taille").addEventListener("change", () => {
+    CAT.taille = Number($("catalog-taille").value) || 100;
+    try { localStorage.setItem("xnight.catalogue.taille", String(CAT.taille)); } catch (e) { /* ignore */ }
+    CAT.page = 0; drawCatalogue();
+  });
+  $("catalog-prev").addEventListener("click", () => { CAT.page = Math.max(0, CAT.page - 1); drawCatalogue(); });
+  $("catalog-next").addEventListener("click", () => { CAT.page += 1; drawCatalogue(); });
+
+  $("catalog-body").addEventListener("contextmenu", (ev) => {
+    const lien = ev.target.closest("a.flux");
+    if (!lien) return;
     ev.preventDefault();
-    ctxStreamIndex = Number(item.dataset.index);
+    const ligne = lien.closest("tr");
+    CTX_FLUX = { url: lien.href, id: lien.dataset.flux || "", libelle: lien.dataset.libelle || "",
+                 titre: ligne ? (ligne.dataset.titre || "") : "", annee: ligne && ligne.dataset.annee ? Number(ligne.dataset.annee) : null };
     const menu = $("catalog-menu");
+    const titreMenu = "flux #" + CTX_FLUX.id + (CTX_FLUX.titre ? " — " + CTX_FLUX.titre : "");
+    menu.dataset.titre = titreMenu;
     menu.classList.remove("hidden");
     menu.style.left = Math.min(ev.clientX, window.innerWidth - 230) + "px";
     menu.style.top = Math.min(ev.clientY, window.innerHeight - 100) + "px";
   });
-  document.addEventListener("click", () => { $("catalog-menu").classList.add("hidden"); });
+  document.addEventListener("click", (ev) => { if (!ev.target.closest("#catalog-menu")) $("catalog-menu").classList.add("hidden"); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") $("catalog-menu").classList.add("hidden"); });
+  window.addEventListener("scroll", () => $("catalog-menu").classList.add("hidden"), true);
+  window.addEventListener("resize", () => $("catalog-menu").classList.add("hidden"));
 
   $("catalog-menu").addEventListener("click", async (ev) => {
     const action = ev.target.dataset.action;
-    if (!action || ctxStreamIndex === null) return;
-    const item = catalogResults[ctxStreamIndex];
-    if (!item) return;
+    if (!action || !CTX_FLUX) return;
+    const cible = CTX_FLUX;
     $("catalog-menu").classList.add("hidden");
     if (action === "copy") {
-      try { await navigator.clipboard.writeText(item.url); $("catalog-message").textContent = "Lien copié pour VLC : " + item.name; }
-      catch (err) { window.prompt("Copie ce lien pour VLC :", item.url); }
+      const ok = await copierTexte(cible.url);
+      $("catalog-message").textContent = ok ? "Adresse copiée (flux #" + cible.id + ")." : "Copie automatique impossible — adresse du flux #" + cible.id + " : " + cible.url;
       return;
     }
     if (action === "force") {
@@ -606,11 +783,12 @@
             (st.status.max_connections != null ? st.status.max_connections : "?") + " maximum.";
         }
       } catch (e) { /* message par défaut */ }
-      const msg = line + "\n\nForcer le téléchargement de « " + item.name + " » maintenant ?\nTu déclares ce flux français : l'écoute automatique ne bloquera pas, le reste de la chaîne de vérification s'applique.";
+      const msg = line + "\n\nForcer le téléchargement du flux #" + cible.id + " (« " + (cible.titre || "film") + " ») maintenant ?\nTu déclares ce flux français : l'écoute automatique ne bloquera pas, le reste de la chaîne de vérification s'applique.";
       if (!window.confirm(msg)) return;
+      $("catalog-message").textContent = "Forçage du flux #" + cible.id + " demandé…";
       try {
-        const data = await postJson("/api/force", { stream_id: String(item.stream_id) });
-        $("catalog-message").textContent = "Téléchargement forcé lancé — suivez le schéma vivant.";
+        const data = await postJson("/api/force", { stream_id: String(cible.id) });
+        $("catalog-message").textContent = "Téléchargement forcé lancé (flux #" + cible.id + ") — suivez le schéma vivant.";
         renderState(data);
       } catch (err) { $("catalog-message").textContent = "Forçage impossible : " + err.message; }
     }

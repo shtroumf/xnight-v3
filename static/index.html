@@ -26,6 +26,7 @@
   <nav class="tabs" role="tablist" aria-label="Sections du dashboard">
     <button class="tab active" id="tab-acquisition" role="tab" aria-selected="true" aria-controls="panel-acquisition" data-tab="acquisition">Acquisition</button>
     <button class="tab" id="tab-reprise" role="tab" aria-selected="false" aria-controls="panel-reprise" data-tab="reprise">Reprise Plex</button>
+    <button class="tab" id="tab-catalogue" role="tab" aria-selected="false" aria-controls="panel-catalogue" data-tab="catalogue">Catalogue</button>
   </nav>
 
   <main>
@@ -78,28 +79,67 @@
       </section>
 
       <section class="card">
+        <h2>Dernières nuits et raisons</h2>
+        <div id="last-nights" class="empty-block">Aucune nuit enregistrée pour l'instant.</div>
+      </section>
+    </section>
+
+    <section id="panel-catalogue" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-catalogue">
+      <section class="card">
         <div class="card-head">
           <div>
             <h2>Catalogue du panel</h2>
-            <p class="muted">Recherche dans le catalogue du dernier dimanche (pas de rafraîchissement en semaine). Clic droit sur un flux : « Copier le lien » (VLC) ou « Forcer le téléchargement ».</p>
+            <p class="muted" id="catalog-meta">Chargement du catalogue…</p>
+            <p class="muted">Une ligne par film ; chaque déclinaison (<code>qualité langue #id</code>) est un lien direct vers le flux (clic droit : copier l'adresse pour VLC, ou forcer le téléchargement). Le catalogue est rafraîchi par le plan du dimanche ; cette page ne parle jamais au panel, la ligne ne s'ouvre qu'au forçage.</p>
           </div>
         </div>
-        <div class="wish-search-row">
-          <input type="text" id="catalog-search-input" placeholder="Rechercher un titre dans le catalogue…" autocomplete="off">
-          <button class="btn" id="catalog-search-btn">Rechercher</button>
+        <div id="catalogue-banner" class="banner-warn hidden"></div>
+        <div class="catalog-toolbar">
+          <label>Lignes par page
+            <select id="catalog-taille">
+              <option value="50">50</option>
+              <option value="100" selected>100</option>
+              <option value="200">200</option>
+              <option value="500">500</option>
+            </select>
+          </label>
+          <span class="muted" id="catalog-compteur">—</span>
         </div>
-        <div id="catalog-results"></div>
-        <div id="catalog-menu" class="ctx-menu hidden">
-          <button data-action="copy">Copier le lien (VLC)</button>
-          <button data-action="force">Forcer le téléchargement</button>
+        <div class="catalog-table-wrap">
+          <table id="catalog-table" class="catalog-table">
+            <thead>
+              <tr class="catalog-head">
+                <th data-col="0">Titre</th>
+                <th data-col="1">Année</th>
+                <th data-col="2">Qualités</th>
+                <th data-col="3">Langues</th>
+                <th data-col="4">Déclinaisons</th>
+                <th data-col="5">Bibliothèque</th>
+              </tr>
+              <tr class="catalog-filters">
+                <th><input data-filter="0" type="search" placeholder="filtrer…" aria-label="Filtrer les titres"></th>
+                <th><input data-filter="1" type="search" placeholder="année…" aria-label="Filtrer les années"></th>
+                <th><input data-filter="2" type="search" placeholder="4K, FHD…" aria-label="Filtrer les qualités"></th>
+                <th><input data-filter="3" type="search" placeholder="FR, EN…" aria-label="Filtrer les langues"></th>
+                <th><input data-filter="4" type="search" placeholder="id de flux…" aria-label="Filtrer les déclinaisons"></th>
+                <th><input data-filter="5" type="search" placeholder="inventorié…" aria-label="Filtrer la bibliothèque"></th>
+              </tr>
+            </thead>
+            <tbody id="catalog-body"></tbody>
+          </table>
+        </div>
+        <div class="catalog-pager">
+          <button class="btn" id="catalog-prev" type="button">‹ précédent</button>
+          <span class="muted" id="catalog-page">page —</span>
+          <button class="btn" id="catalog-next" type="button">suivant ›</button>
         </div>
         <div id="catalog-message" class="muted"></div>
         <div id="forced-runs"></div>
-      </section>
-
-      <section class="card">
-        <h2>Dernières nuits et raisons</h2>
-        <div id="last-nights" class="empty-block">Aucune nuit enregistrée pour l'instant.</div>
+        <div id="catalog-menu" class="ctx-menu hidden" role="menu">
+          <button type="button" data-action="copy" role="menuitem">Copier le lien (VLC)</button>
+          <button type="button" data-action="force" role="menuitem">Forcer le téléchargement</button>
+        </div>
+        <p class="muted">Attention : ouvrir un flux prend la ligne du panel avec le même compte que la nuit. Un second flux simultané peut faire bannir le compte — ne pas prévisualiser pendant qu'un travail tourne.</p>
       </section>
     </section>
 
@@ -129,6 +169,14 @@
       </section>
     </section>
   </main>
+
+  <div id="tmdb-hover-card" class="tmdb-hover-card hidden" role="tooltip">
+    <img id="tmdb-hover-poster" alt="" loading="lazy">
+    <div>
+      <div id="tmdb-hover-title" class="tmdb-hover-title"></div>
+      <div id="tmdb-hover-overview" class="tmdb-hover-overview"></div>
+    </div>
+  </div>
 
   <footer class="footer">
     <span>Réseau local uniquement — pas de mot de passe (les liens du catalogue sont privés).</span>

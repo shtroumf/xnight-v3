@@ -15,7 +15,8 @@ from .db import connect, utc_now
 
 API_BASE = "https://api.themoviedb.org/3"
 FIELDS = ("id", "title", "original_title", "release_date", "vote_average",
-          "vote_count", "popularity", "genre_ids", "original_language")
+          "vote_count", "popularity", "genre_ids", "original_language",
+          "poster_path", "overview")
 
 
 class TmdbError(RuntimeError):

@@ -15,6 +15,7 @@ def make_client(tmp_path: Path) -> TestClient:
         "TMDB_API_KEY": "tmdb-secret-0123456789",
         "PLEX_TOKEN": "plex-secret-abcdef",
         "PANEL_ACCOUNT_PASS": "account-pass-xyz",
+        "PANEL_STREAM_USER": "u",
         "PANEL_STREAM_PASS": "stream-pass-xyz",
     }
     cfg = Config.from_env(env=env, base_dir=tmp_path)
@@ -100,6 +101,11 @@ def test_js_renders_plan_and_replacement_and_polling():
     assert "Fiche" in js or "fiche-line" in js
     assert "function renderRepair(" in js and "/api/repair/action" in js
     assert "/api/repair/renames/prepare" in js and "/api/repair/inspect" in js
+    assert "function loadCatalogue(" in js and "/api/catalogue" in js
+    assert "tmdb-link" in js and "showTmdbHover" in js
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'data-tab="catalogue"' in html and "panel-catalogue" in html
+    assert "tmdb-hover-card" in html and "catalog-table" in html
 
 
 def test_frontend_js_is_syntactically_valid():
@@ -119,6 +125,27 @@ def test_repair_endpoints_validation_and_state(tmp_path: Path):
     r = client.post("/api/repair/action", json={"rating_key": "1", "gesture": "add_fr_audio"})
     assert r.status_code == 404
     assert client.post("/api/force", json={"stream_id": "999"}).status_code == 404
+
+
+def test_catalogue_projection_endpoint_groups_films(tmp_path: Path):
+    from app.catalog_store import save_catalog_snapshot
+    client = make_client(tmp_path)
+    init_db(tmp_path / "state")
+    save_catalog_snapshot(tmp_path / "state",
+                          [{"category_id": "1", "category_name": "FR ✪ ACTION"},
+                           {"category_id": "2", "category_name": "EN ✪ ACTION"}],
+                          [{"stream_id": 1, "name": "FR ★ Film Test - 2024 [FHD]", "category_id": "1", "container_extension": "mkv"},
+                           {"stream_id": 2, "name": "FR ★ Film Test - 2024 [4K]", "category_id": "1", "container_extension": "mkv"},
+                           {"stream_id": 3, "name": "EN ★ Film Test - 2024 [FHD]", "category_id": "2", "container_extension": "mkv"},
+                           {"stream_id": 4, "name": "FR ★ Autre Film - 2020 [HD]", "category_id": "1", "container_extension": "mp4"}])
+    res = client.get("/api/catalogue")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["catalogue"]["entrees"] == 4 and data["catalogue"]["lignes"] == 2
+    line = next(l for l in data["lignes"] if l["t"] == "Film Test")
+    assert line["y"] == 2024 and set(line["q"]) == {"FHD", "4K"}
+    assert len(line["d"]) == 3 and all(len(x.split("|")) == 4 for x in line["d"])
+    assert data["panel"]["prefixe"].endswith("/movie/u/stream-pass-xyz/")
 
 
 def test_catalog_search_endpoint_reads_snapshot(tmp_path: Path):
