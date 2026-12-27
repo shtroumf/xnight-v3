@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from .config import Config
 from .db import connect, set_module_status
+from .ip_watch import check_public_ip, get_meta_value, set_meta_value
 from .night_job import run_night_job
 from .night_store import create_night_run, get_night_run, latest_in_progress
 from .plan_job import build_plan
@@ -79,11 +80,22 @@ class Orchestrator:
         if self._busy:
             return
         state = self.config.state_dir
+        ih, im = (int(x) for x in self.config.ip_check_time.split(":"))
+        today = now.date().isoformat()
+        if now.time() >= time(ih, im) and get_meta_value(state, "ip_daily_date") != today:
+            try:
+                check_public_ip(self.config)
+            finally:
+                set_meta_value(state, "ip_daily_date", today)
         week_start = _sunday_window_week(now, self.config)
         if week_start is not None and not _week_already_planned(state, week_start):
             self._busy = True
             try:
                 log.info("dimanche : demarrage du plan de la semaine du %s", week_start)
+                try:
+                    check_public_ip(self.config)
+                except Exception:
+                    pass
                 result = build_plan(self.config, now_local=now, pacing_enabled=True)
                 log.info("plan %s : %s (%s films, %s suppleantes)", result["week_start"],
                          result["status"], len(result["plan"]), len(result["spares"]))
@@ -121,6 +133,10 @@ class Orchestrator:
         self._busy = True
         try:
             log.info("nuit %s : demarrage pour %s", today, entry_today.get("title"))
+            try:
+                check_public_ip(self.config)
+            except Exception:
+                pass
             run_night_job(self.config, today, entry_today, ws.isoformat())
         finally:
             self._busy = False

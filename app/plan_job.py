@@ -6,8 +6,11 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from .catalog_query import get_french_film_candidates
-from .catalog_store import save_catalog_snapshot
+from types import SimpleNamespace
+
+from .catalog_parse import normalize_title
+from .catalog_query import get_declinaisons_for_film, get_french_film_candidates
+from .catalog_store import Declinaison, FilmCandidate, save_catalog_snapshot
 from .db import set_module_status, utc_now
 from .gateway import Pacer, PanelGateway, TimeBudgetExceeded
 from .panel_client import PanelClient
@@ -16,8 +19,26 @@ from .planning import PlanSelector, RankedCandidate, rank_candidates
 from .plex import PlexClient
 from .preexam import run_preexam
 from .tmdb import TmdbClient
+from .wishes import active_wishes, update_wish, wish_to_plan_entry
 
 log = logging.getLogger(__name__)
+
+
+def _wish_candidate(wish: dict, state_dir) -> FilmCandidate | None:
+    decls = get_declinaisons_for_film(state_dir, [normalize_title(wish.get("title") or ""),
+                                                  normalize_title(wish.get("original_title") or "")], wish.get("year"))
+    usable = [d for d in decls if d.get("language_hint") == "vf" and d.get("quality_rank") in (0, 1)]
+    if not usable:
+        return None
+    qval = {"4K": 3, "FHD": 2, "HD": 1, None: 0}
+    best = min(usable, key=lambda d: (-qval.get(d.get("quality_hint"), 0), d.get("quality_rank") or 1, str(d.get("stream_id"))))
+    decl = Declinaison(stream_id=str(best["stream_id"]), name=best.get("name") or "",
+                       category_name=best.get("category_name") or "", ext=best.get("ext") or "mp4",
+                       quality_label=best.get("quality_hint"),
+                       quality_value=None, quality_rank=int(best.get("quality_rank") or 1),
+                       language_hint="vf")
+    return FilmCandidate(normalize_title(wish.get("title") or best.get("parsed_title") or ""),
+                         wish.get("title") or best.get("parsed_title") or "", int(wish.get("year") or best.get("parsed_year")), [decl])
 
 
 def _status(state_dir, module: str, status: str, activity: str | None = None, progress: float | None = None) -> None:
@@ -99,6 +120,61 @@ def build_plan(config, now_local: datetime | None = None, client: PanelClient | 
         anim, live = rank_candidates(candidates, matches)
         log.info("selection : %s animations, %s films eligible", len(anim), len(live))
         selector = PlanSelector(anim, live)
+        deadline_hit = False
+        today_iso = now_local.date().isoformat()
+        wish_by_tmdb: dict[int, int] = {}
+        for wish in active_wishes(state):
+            if len(plan) >= 7:
+                break
+            if deadline is not None and time.time() >= deadline:
+                deadline_hit = True
+                notes.append("fenetre du dimanche terminee avant les souhaits")
+                break
+            activity = str(wish.get("title") or "?") + " (" + str(wish.get("year") or "?") + ")"
+            _status(state, "planificateur", "working", "Souhait — " + activity)
+            try:
+                present = plex.find_movie(wish.get("title"), wish.get("year"), wish.get("original_title"))
+            except Exception:
+                present = None
+            if present:
+                update_wish(state, wish["id"], status="satisfied", last_evaluated_at=utc_now(),
+                            last_reason="Déjà dans Plex (" + str(present.get("library") or "?") + ") le " + today_iso)
+                notes.append("Souhait " + activity + " deja dans Plex")
+                continue
+            cand = _wish_candidate(wish, state)
+            if cand is None:
+                update_wish(state, wish["id"], last_evaluated_at=utc_now(),
+                            last_reason="Aucune version française déclarée au panel le " + today_iso)
+                notes.append("Souhait " + activity + " : aucune version francaise au panel")
+                continue
+            _status(state, "pre_examen", "working", activity)
+            _status(state, "ecoute_langue", "working", "Extraits — " + activity)
+            try:
+                result = run_preexam(client, cand, config, config.work_dir, gateway, pacer, deadline)
+            except TimeBudgetExceeded:
+                update_wish(state, wish["id"], last_evaluated_at=utc_now(),
+                            last_reason="Fenêtre du dimanche terminée avant l'examen (" + today_iso + ")")
+                notes.append("fenetre du dimanche terminee pendant un souhait")
+                deadline_hit = True
+                break
+            finally:
+                for mod in ("pre_examen", "ecoute_langue", "planificateur"):
+                    _status(state, mod, "idle")
+            if result.get("ok"):
+                entry = wish_to_plan_entry(wish, wish, result)
+                plan.append(entry)
+                selector.accepted_plan.append(SimpleNamespace(is_animation=entry["is_animation"], sort_key=(-1,)))
+                wish_by_tmdb[int(wish["tmdb_id"])] = int(wish["id"])
+                update_wish(state, wish["id"], status="placed", placed_week=week_start.isoformat(),
+                            last_evaluated_at=utc_now(), last_reason="Retenu au plan du dimanche " + today_iso)
+                notes.append("Souhait retenu : " + activity)
+            else:
+                update_wish(state, wish["id"], last_evaluated_at=utc_now(),
+                            last_reason="Pré-examen du " + today_iso + " : " + str(result.get("reason")))
+                notes.append("Souhait " + activity + " : " + str(result.get("reason")))
+        if deadline_hit:
+            selector.anim = []
+            selector.live = []
         while True:
             if max_candidates is not None and reviewed >= max_candidates:
                 notes.append("limite d'essai atteinte")
@@ -140,6 +216,12 @@ def build_plan(config, now_local: datetime | None = None, client: PanelClient | 
                 notes.append(activity + " : " + str(result.get("reason")))
             if len(plan) >= 7 and len(spares) >= 3:
                 break
+        for idx, entry in enumerate(plan, start=1):
+            wid = wish_by_tmdb.get(int(entry.get("tmdb_id") or 0))
+            if wid:
+                day = (week_start + timedelta(days=idx - 1)).isoformat()
+                update_wish(state, wid, placed_date=day, last_evaluated_at=utc_now(),
+                            last_reason="Planifié le " + day + " (semaine du " + week_start.isoformat() + ")")
         if len(plan) >= 7:
             status = "ready"
         elif plan:

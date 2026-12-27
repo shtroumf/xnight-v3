@@ -55,8 +55,13 @@
 
         <section class="card">
           <h2>Souhaits</h2>
-          <p class="muted" id="wishes-empty">Aucun souhait pour l'instant.</p>
-          <ul id="wishes-list" class="plain-list"></ul>
+          <p class="muted">Un souhait passe en priorité au prochain plan du dimanche (dispense de la note et de l'équilibre, pas des règles dures : 720p mesuré, VF prouvée, synchronisation). Il reste actif et réessayé chaque dimanche jusqu'à ce que tu l'annules.</p>
+          <div class="wish-search-row">
+            <input type="text" id="wish-search-input" placeholder="Rechercher un film (titre)…" autocomplete="off">
+            <button class="btn" id="wish-search-btn">Rechercher</button>
+          </div>
+          <div id="wish-results"></div>
+          <div id="wishes-list"></div>
         </section>
       </div>
 
@@ -70,6 +75,26 @@
           <h3 class="subhead">Suppléantes en réserve</h3>
           <div id="spares" class="spares"></div>
         </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>Catalogue du panel</h2>
+            <p class="muted">Recherche dans le catalogue du dernier dimanche (pas de rafraîchissement en semaine). Clic droit sur un flux : « Copier le lien » (VLC) ou « Forcer le téléchargement ».</p>
+          </div>
+        </div>
+        <div class="wish-search-row">
+          <input type="text" id="catalog-search-input" placeholder="Rechercher un titre dans le catalogue…" autocomplete="off">
+          <button class="btn" id="catalog-search-btn">Rechercher</button>
+        </div>
+        <div id="catalog-results"></div>
+        <div id="catalog-menu" class="ctx-menu hidden">
+          <button data-action="copy">Copier le lien (VLC)</button>
+          <button data-action="force">Forcer le téléchargement</button>
+        </div>
+        <div id="catalog-message" class="muted"></div>
+        <div id="forced-runs"></div>
       </section>
 
       <section class="card">

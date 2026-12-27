@@ -7,8 +7,8 @@ Dashboard local (réseau maison uniquement) et chaîne nocturne qui **enrichit l
 | Champ | Valeur |
 | --- | --- |
 | État | actif |
-| Phase | 4.0 — socle, plan du dimanche, chaîne de nuit et reprise Plex livrés |
-| Prochaine étape | Étape 5 — souhaits, forçage (confirmation), alerte IP, finitions |
+| Phase | 5.0 — étapes 0 à 5 livrées (socle, plan du dimanche, nuit, reprise Plex, souhaits/forçage/IP) |
+| Prochaine étape | Recette complète sur l'Unraid (premier dimanche réel) puis roadmap différée (sous-titres externes, TV en direct partagée, `.avi`) |
 | Mise à jour | 2026-12-27 |
 
 ## Ce que fait le projet
@@ -113,7 +113,7 @@ Voir [unraid/xnight-v3.xml](unraid/xnight-v3.xml). **Aucune valeur secrète n'es
 | 2 | Catalogue, TMDB, plan du dimanche complet | **fait** : Xtream réel mesuré (208 catégories, 129 184 flux, 10 150 films FR candidats), TMDB avec cache, présence Plex, sélection équilibrée 2 anim / 5 films, pré-examen réel (qualité, 5 extraits max, règle C), plan + 3 suppléantes en base, affichage des fiches et remplacement par suppléante dans le dashboard, planificateur automatique dimanche 22:00 → 00:55 |
 | 3 | Chaîne de nuit complète | **fait** : nuit à 01:00 (fenêtre 01:00–07:00), vérification Plex, examen réel, téléchargement reprenable par HTTP Range, fusion MKV (mkvmerge, correction de synchro ≤ 20 ms, repli ffmpeg), vérification finale (structure + écoute règle C), publication atomique à plat `Titre original (année).mkv`, échecs dans `delme/echecs/` + `explication.txt`, reprise après panne, historique des nuits dans le dashboard |
 | 4 | Onglet Reprise Plex complet | **fait** : « Inspecter » à la demande (sections Plex Movies + Anime, métadonnées Plex en cache SQLite, comparaison au catalogue panel déclaré), cas améliorables + cas signalés, gestes de greffe audio/vidéo/sous-titres/VO, assemblage, réétiquetage avec écoute, renommage `Titre original (année).mkv` avec aperçu avant validation, sauvegarde de l'original dans `delme/remplaces/`, échecs dans `delme/echecs/` |
-| 5 | Souhaits, Forcer, alerte IP, finitions | à faire |
+| 5 | Souhaits, catalogue/Forcer, alerte IP, finitions | **fait** : souhaits TMDB (prioritaires au dimanche suivant, retry tant qu'actifs, raisons datées, annulation), catalogue du dimanche avec recherche + clic droit « Copier le lien (VLC) » / « Forcer le téléchargement » (confirmation avec `active_cons`/`max_connections`, langue déclarée par l'utilisateur, même chaîne de vérification, même reprise), veille IPv4 publique + bandeau « J'ai vu » + historique, identité visuelle |
 | Roadmap | Sous-titres externes ; point unique TV en direct + xnight ; conversion `.avi` | différé |
 
 ## Résultats du test mesuré (étape 1, 2026-12-26)
@@ -160,6 +160,14 @@ Flux testé : *Coyote vs Acme*, lien déclaré français. Rapport complet : [doc
 - **Renommage** (`app/repair_rename.py`) : bouton « Préparer les renommages » → aperçu `ancien → Titre original (année).mkv` (TMDB ID récupéré dans Plex via `includeGuids`, titre original latin sinon titre anglais international TMDB) ; validation film par film ou globale. Fichier cible à plat dans `Movies/` ou `Anime/` ; refuse d'écraser une destination occupée. **Conseil : fais d'abord un film pilote et vérifie son historique dans Plex après son scan** (À CONFIRMER selon ta version de Plex).
 - **Variables optionnelles** : `PLEX_REPAIR_SECTIONS` (défaut `Movies,Anime`) ; `.avi` reste hors périmètre (« non traité » : tout MKV/MP4/AVI présent dans les sections est inspecté, mais les gestes ne convertissent pas les vieux `.avi` ; à confirmer selon les fichiers rencontrés).
 - **Validé sur l'image réelle** : assemblage ffmpeg multi-entrées + correction d'offset testé dans le conteneur (2 entrées audio, résidu 0,0 ms, pistes `fra` + `eng`, vérification structure OK) ; inspection réelle testée sur 25 films Plex (17 trouvés au panel, 10 lignes : 8 améliorables, 2 signalés) ; **52 tests passent**.
+
+## Étape 5 — souhaits, forçage, alerte IP (fait le 2026-12-27)
+
+- **Souhaits** (`app/wishes.py`, `app/plan_job.py`) : recherche TMDB depuis le dashboard (résultats avec titre, année, note et votes), bouton « Demander » ; un souhait est prioritaire au prochain plan du dimanche, **dispensé de la note ≥ 7,0 et de l'équilibre** mais soumis aux règles dures (qualité mesurée ≥ 720p, VF prouvée par écoute, synchronisation ≤ 20 ms). S'il est déjà dans Plex → statut « déjà dans Plex » ; s'il n'y a pas de version FR déclarée ou si le pré-examen échoue, il reste **actif** avec la raison datée (« Pré-examen du 27/12 : … ») et il est retenté chaque dimanche jusqu'au bouton « Annuler le souhait ». Un souhait retenu est marqué planifié avec sa date.
+- **Catalogue du panel** (`GET /api/catalog/search`) : recherche dans le snapshot du dernier dimanche uniquement (aucun rafraîchissement en semaine), 80 premiers résultats avec langue/qualité déclarées et n° de flux. Le **clic droit** sur un flux ouvre « Copier le lien (VLC) » (lien direct contenant les identifiants privés, copié dans le presse-papiers) et « Forcer le téléchargement ».
+- **Forcer** (`app/force_job.py`) : demande l'état de la ligne (`GET /api/panel/status` → `active_cons` / `max_connections`) et l'affiche dans la confirmation ; après validation, lance aussitôt la **même chaîne qu'une nuit** avec `force_language=True` (ta déclaration remplace le verdict d'écoute, tout le reste tourne : examen, téléchargement, fusion, vérification structure/synchro, publication `Titre original (année).mkv` dans Movies/ ou Anime/ selon TMDB, échec → `delme/echecs/`). Les forçages sont des nuits techniques `force-…` (reprise après panne, historique « Derniers forçages »).
+- **Alerte IP** (`app/ip_watch.py`, `app/orchestrator.py`) : vérification de l'IPv4 publique (`api.ipify.org`) une fois par jour à `IP_CHECK_TIME` (défaut 12:00) et avant chaque travail panel (plan du dimanche, nuit, forçage) ; en cas de changement : bandeau sur la page principale (ancienne → nouvelle IP, heure), bouton **« J'ai vu »** qui acquitte et prend la nouvelle IP comme référence, historique conservé dans `ip_events`. Alerte informative, les travaux continuent ; pas de notification Unraid.
+- **Tests** : 59 tests (dont syntaxe JS par esprima) ; première réelle inspection Plex, test mesuré du flux, fusion/greffe testées dans le conteneur.
 
 ## Déploiement sur l'Unraid (fait le 2026-12-26)
 

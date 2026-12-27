@@ -70,6 +70,7 @@ class Config:
     panel_account_url: str = "https://help.iptvv.ca/fr/account/"
     panel_base_url: str = "http://35920314.97qaz.com"
     public_ip_url: str = "https://api.ipify.org"
+    ip_check_time: str = "12:00"
     whisper_model: str = "small"
     whisper_cpu_threads: int = 8
 
@@ -119,6 +120,7 @@ class Config:
                 env.get("PANEL_BASE_URL") or "http://35920314.97qaz.com"
             ).rstrip("/"),
             public_ip_url=(env.get("PUBLIC_IP_URL") or "https://api.ipify.org"),
+            ip_check_time=_hhmm(env, "IP_CHECK_TIME", "12:00"),
             whisper_model=(env.get("WHISPER_MODEL") or "small"),
             whisper_cpu_threads=_int(env, "WHISPER_CPU_THREADS", 8),
             tmdb_api_key=env.get("TMDB_API_KEY", "") or "",

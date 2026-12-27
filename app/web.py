@@ -15,15 +15,26 @@ from pydantic import BaseModel
 from . import __version__
 from .architecture import GROUPS
 from .config import Config
+import sqlite3
+
+from .catalog_parse import normalize_title
+from .catalog_query import get_streams_by_id
 from .db import (
+    connect,
     get_active_ip_alert,
     get_meta,
     get_modules,
     init_db,
     utc_now,
 )
-from .night_store import list_recent_nights
+from .force_job import run_forced_download
+from .gateway import PanelGateway
+from .ip_watch import ack_ip_alert, list_ip_events
+from .night_store import list_recent_forced, list_recent_nights
+from .panel_client import PanelClient
 from .plan_store import get_plan, replace_with_spare
+from .tmdb import TmdbClient
+from .wishes import add_wish, cancel_wish, list_wishes
 from .repair_actions import ACTIONS as REPAIR_ACTIONS, apply_repair_action
 from .repair_inspect import run_inspection
 from .repair_rename import apply_all_renames, apply_rename, build_rename_proposals
@@ -48,6 +59,18 @@ class RepairActionRequest(BaseModel):
 class RenameApplyRequest(BaseModel):
     rating_key: str | None = None
     apply_all: bool = False
+
+
+class WishAddRequest(BaseModel):
+    tmdb_id: int
+
+
+class WishCancelRequest(BaseModel):
+    wish_id: int
+
+
+class ForceRequest(BaseModel):
+    stream_id: str
 
 
 def create_app(config: Config) -> FastAPI:
@@ -99,7 +122,9 @@ def create_app(config: Config) -> FastAPI:
                 "plan": plan_state["plan"],
                 "spares": plan_state["spares"],
                 "last_nights": list_recent_nights(config.state_dir, 14),
-                "wishes": [],
+                "wishes": list_wishes(config.state_dir),
+                "forced_runs": list_recent_forced(config.state_dir, 5),
+                "ip_history": list_ip_events(config.state_dir, 10),
             },
             "repair": {
                 "available": bool(repair_state["run"]),
@@ -174,6 +199,107 @@ def create_app(config: Config) -> FastAPI:
         proposals = get_rename_proposals(config.state_dir)
         proven = [p for p in proposals if p["status"] in ("proposed", "applied", "failed")]
         return JSONResponse({"count": len(proven), "proposals": proven}, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/wishes/search")
+    def api_wishes_search(q: str = "") -> JSONResponse:
+        query = (q or "").strip()
+        if len(query) < 2:
+            return JSONResponse({"results": []})
+        tmdb = TmdbClient(config.tmdb_api_key, config.state_dir)
+        try:
+            raw = tmdb.search_movie(query, None)
+        except Exception:
+            return JSONResponse({"results": [], "error": "recherche TMDB indisponible"}, status_code=502)
+        results = []
+        seen = set()
+        for it in raw:
+            if not it.get("id") or it["id"] in seen:
+                continue
+            seen.add(it["id"])
+            results.append({k: it.get(k) for k in ("id", "title", "original_title", "release_date",
+                                                    "vote_average", "vote_count")})
+            if len(results) >= 10:
+                break
+        return JSONResponse({"results": results}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/wishes")
+    def api_wishes_add(req: WishAddRequest) -> JSONResponse:
+        tmdb = TmdbClient(config.tmdb_api_key, config.state_dir)
+        try:
+            movie = tmdb.movie_details(req.tmdb_id, "fr-FR")
+        except Exception:
+            movie = None
+        if not movie:
+            return JSONResponse({"ok": False, "error": "Film introuvable sur TMDB."}, status_code=404)
+        res = add_wish(config.state_dir, movie)
+        if not res.get("ok"):
+            return JSONResponse(res, status_code=409)
+        payload = _state_payload()
+        payload["ok"] = True
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/wishes/cancel")
+    def api_wishes_cancel(req: WishCancelRequest) -> JSONResponse:
+        res = cancel_wish(config.state_dir, req.wish_id)
+        if not res.get("ok"):
+            return JSONResponse(res, status_code=400)
+        payload = _state_payload()
+        payload["ok"] = True
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/catalog/search")
+    def api_catalog_search(q: str = "") -> JSONResponse:
+        tokens = [t for t in normalize_title(q or "").split() if t]
+        if not tokens:
+            return JSONResponse({"results": [], "total": 0})
+        where = " AND ".join(["norm_title LIKE ?"] * len(tokens))
+        params = ["%" + t + "%" for t in tokens]
+        with connect(config.state_dir) as conn:
+            try:
+                total = conn.execute("SELECT COUNT(*) AS n FROM catalog_streams WHERE " + where, params).fetchone()["n"]
+                rows = conn.execute(
+                    "SELECT stream_id, name, parsed_title, parsed_year, quality_hint, quality_rank, "
+                    "language_hint, category_name, ext, tags FROM catalog_streams WHERE " + where +
+                    " ORDER BY CASE WHEN quality_rank IS NULL THEN 9 ELSE quality_rank END, parsed_year DESC, name LIMIT 80",
+                    params,
+                ).fetchall()
+            except sqlite3.Error:
+                total, rows = 0, []
+        client = PanelClient(config.panel_base_url, config.panel_stream_user, config.panel_stream_pass)
+        results = []
+        for r in rows:
+            d = dict(r)
+            d["url"] = client.stream_url(d["stream_id"], d.get("ext") or "mp4")
+            d.pop("ext", None)
+            results.append(d)
+        return JSONResponse({"results": results, "total": total}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/force")
+    def api_force(req: ForceRequest) -> JSONResponse:
+        if str(req.stream_id) not in get_streams_by_id(config.state_dir, [str(req.stream_id)]):
+            return JSONResponse({"ok": False, "error": "Flux introuvable dans le catalogue du dimanche."}, status_code=404)
+        if not _start_job(run_forced_download, config, str(req.stream_id)):
+            return JSONResponse({"ok": False, "error": "Un travail est déjà en cours (nuit, inspection ou réparation)."}, status_code=409)
+        payload = _state_payload()
+        payload["ok"] = True
+        return JSONResponse(payload, status_code=202, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/panel/status")
+    def api_panel_status() -> JSONResponse:
+        try:
+            client = PanelClient(config.panel_base_url, config.panel_stream_user, config.panel_stream_pass)
+            with PanelGateway(config.state_dir).lock("état de la ligne"):
+                status = client.account_status()
+            return JSONResponse({"ok": True, "status": status}, headers={"Cache-Control": "no-store"})
+        except Exception:
+            return JSONResponse({"ok": False, "error": "État de la ligne indisponible"}, status_code=502)
+
+    @app.post("/api/ip/ack")
+    def api_ip_ack() -> JSONResponse:
+        ack_ip_alert(config.state_dir)
+        payload = _state_payload()
+        payload["ok"] = True
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:

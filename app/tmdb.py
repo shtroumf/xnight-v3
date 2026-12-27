@@ -115,7 +115,9 @@ class TmdbClient:
                 self._cache_put(key, {})
                 return None
             data = r.json() or {}
-            item = {k: data.get(k) for k in ("id", "title", "original_title", "release_date")}
+            item = {k: data.get(k) for k in ("id", "title", "original_title", "release_date",
+                                             "vote_average", "vote_count", "popularity",
+                                             "original_language", "genre_ids")}
             self._cache_put(key, item)
             return item
         return None

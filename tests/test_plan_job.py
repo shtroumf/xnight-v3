@@ -7,6 +7,7 @@ from app.config import Config
 from app.db import get_modules, init_db
 from app.gateway import TimeBudgetExceeded
 from app.plan_store import get_plan
+from app.wishes import add_wish, get_wish
 
 
 class FakePanel:
@@ -19,6 +20,8 @@ class FakePanel:
             streams.append({"stream_id": 100 + i, "name": f"FR ★ Film {i:02d} - 2024 [FHD]",
                             "category_id": "1", "container_extension": "mp4",
                             "rating": "8", "added": "1"})
+        streams.append({"stream_id": 999, "name": "FR ★ Wish Film - 2024 [HD]",
+                        "category_id": "1", "container_extension": "mp4", "rating": "5", "added": "1"})
         return streams
 
     def stream_url(self, stream_id, ext="mp4"):
@@ -29,6 +32,14 @@ class FakeTmdb:
     def lookup_many(self, items, progress=None):
         out = {}
         for idx, (title, year) in enumerate(items):
+            if title == "Wish Film":
+                out[(title.lower(), year)] = {
+                    "id": 5000, "title": title, "original_title": title,
+                    "release_date": f"{year}-06-01", "vote_average": 5.0,
+                    "vote_count": 50, "popularity": 1.0, "genre_ids": [28],
+                    "original_language": "fr",
+                }
+                continue
             num = int(title.split()[-1])
             genres = [16] if num < 4 else [28]
             out[(title.lower(), year)] = {
@@ -128,3 +139,23 @@ def test_build_plan_stops_cleanly_when_window_ends(tmp_path, monkeypatch):
     assert any("fenetre du dimanche" in n for n in res["notes"])
     got = get_plan(cfg.state_dir)
     assert len(got["plan"]) == 2 and got["week_start"] == "2026-12-28"
+
+
+def test_build_plan_wish_bypasses_note_threshold_and_is_placed(tmp_path, monkeypatch):
+    monkeypatch.setattr(plan_job, "run_preexam", fake_ok)
+    cfg = make_config(tmp_path)
+    init_db(cfg.state_dir)
+    res = add_wish(cfg.state_dir, {"id": 5000, "title": "Wish Film", "original_title": "Wish Film",
+                                   "release_date": "2024-05-01", "vote_average": 5.0, "vote_count": 50,
+                                   "popularity": 1.0, "original_language": "fr", "genre_ids": [28]})
+    assert res["ok"]
+    now = datetime(2026, 12, 27, 22, 5, tzinfo=ZoneInfo("America/Toronto"))
+    out = plan_job.build_plan(cfg, now_local=now, client=FakePanel(), tmdb=FakeTmdb(),
+                              plex=FakePlex(), pacing_enabled=False)
+    assert out["status"] == "ready" and len(out["plan"]) == 7
+    wish_entries = [e for e in out["plan"] if e["tmdb_id"] == 5000]
+    assert len(wish_entries) == 1 and wish_entries[0]["title"] == "Wish Film"
+    assert any("Souhait retenu" in n for n in out["notes"])
+    w = get_wish(cfg.state_dir, res["wish"]["id"])
+    assert w["status"] == "placed" and w["placed_date"] == "2026-12-28"
+    assert sum(1 for e in out["plan"] if e["is_animation"]) == 2

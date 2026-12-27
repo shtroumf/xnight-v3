@@ -11,7 +11,7 @@ from .architecture import MODULE_IDS, VALID_STATUSES
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -208,6 +208,27 @@ CREATE TABLE IF NOT EXISTS rename_proposals (
     message TEXT,
     created_at TEXT NOT NULL,
     applied_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS wishes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tmdb_id INTEGER NOT NULL UNIQUE,
+    title TEXT,
+    original_title TEXT,
+    year INTEGER,
+    release_date TEXT,
+    vote_average REAL,
+    vote_count INTEGER,
+    popularity REAL,
+    original_language TEXT,
+    genre_ids TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_reason TEXT,
+    last_evaluated_at TEXT,
+    placed_week TEXT,
+    placed_date TEXT
 );
 """
 

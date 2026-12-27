@@ -72,6 +72,16 @@ def list_recent_nights(state_dir, limit: int = 14) -> list[dict]:
         rows = conn.execute(
             "SELECT night_date, week_start, tmdb_id, title, original_title, year, stream_id, "
             "status, step, started_at, finished_at, reason, published_path, delme_path "
-            "FROM night_runs ORDER BY night_date DESC LIMIT ?", (int(limit),)
+            "FROM night_runs WHERE night_date NOT LIKE 'force-%' ORDER BY night_date DESC LIMIT ?", (int(limit),)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def list_recent_forced(state_dir, limit: int = 5) -> list[dict]:
+    with connect(state_dir) as conn:
+        rows = conn.execute(
+            "SELECT night_date, title, original_title, year, stream_id, status, step, started_at, "
+            "finished_at, reason, published_path, delme_path FROM night_runs "
+            "WHERE night_date LIKE 'force-%' ORDER BY id DESC LIMIT ?", (int(limit),)
         ).fetchall()
     return [dict(r) for r in rows]

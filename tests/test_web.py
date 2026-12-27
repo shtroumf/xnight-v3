@@ -113,7 +113,25 @@ def test_repair_endpoints_validation_and_state(tmp_path: Path):
     state = client.get("/api/state").json()
     assert "repair" in state and state["repair"]["available"] is False
     assert "lines" in state["repair"] and "renames" in state["repair"]
+    assert "wishes" in state["acquisition"] and "forced_runs" in state["acquisition"]
     r = client.post("/api/repair/action", json={"rating_key": "1", "gesture": "inconnu"})
     assert r.status_code == 400
     r = client.post("/api/repair/action", json={"rating_key": "1", "gesture": "add_fr_audio"})
     assert r.status_code == 404
+    assert client.post("/api/force", json={"stream_id": "999"}).status_code == 404
+
+
+def test_catalog_search_endpoint_reads_snapshot(tmp_path: Path):
+    from app.catalog_store import save_catalog_snapshot
+    client = make_client(tmp_path)
+    save_catalog_snapshot(tmp_path / "state",
+                          [{"category_id": "1", "category_name": "FR ✪ ACTION"}],
+                          [{"stream_id": 777, "name": "FR ★ Coyote Test - 2024 [FHD]", "category_id": "1",
+                            "container_extension": "mp4", "rating": "7", "added": "1"}])
+    res = client.get("/api/catalog/search?q=coyote")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total"] == 1 and data["results"][0]["stream_id"] == "777"
+    assert "/movie/" in data["results"][0]["url"]
+    # pas de resultat vide
+    assert client.get("/api/catalog/search?q=").json()["results"] == []

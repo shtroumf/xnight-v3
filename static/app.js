@@ -96,8 +96,38 @@
     el.classList.remove("hidden");
     el.innerHTML =
       "<span>⚠ L'adresse IP publique a changé : " + esc(alert.old_ip || "?") + " → " +
-      esc(alert.new_ip) + " le " + esc(fmtTime(alert.detected_at)) + ".</span>" +
-      '<button class="btn" disabled title="Acquittement disponible à l\'étape 5">J\'ai vu</button>';
+      esc(alert.new_ip) + " le " + esc(fmtTime(alert.detected_at)) + ". Les travaux continuent normalement.</span>" +
+      '<button class="btn" id="ip-ack-btn" data-event="' + esc(alert.id) + '">J\'ai vu</button>';
+  }
+
+  const WISH_STATUS = { active: "actif", placed: "planifié", satisfied: "déjà dans Plex", cancelled: "annulé" };
+
+  function renderWishes(wishes) {
+    const list = wishes || [];
+    const root = $("wishes-list");
+    if (!list.length) {
+      root.innerHTML = '<p class="muted">Aucun souhait pour l\'instant.</p>';
+      return;
+    }
+    root.innerHTML = list.map((w) => {
+      const st = WISH_STATUS[w.status] || w.status;
+      const cancel = w.status === "active" ? '<button class="btn wish-cancel-btn" data-id="' + esc(w.id) + '">Annuler le souhait</button>' : "";
+      const meta = [w.year, w.vote_average != null ? "TMDB " + Number(w.vote_average).toFixed(1) + "/10" : "", w.last_reason || ""].filter(Boolean).join(" · ");
+      return '<div class="wish-item"><div><strong>' + esc(w.title || "?") + "</strong> <span class=\"badge\">" + esc(st) + '</span><div class="meta">' + esc(meta) + "</div></div>" + cancel + "</div>";
+    }).join("");
+  }
+
+  function renderForced(acq) {
+    const root = $("forced-runs");
+    const list = (acq && acq.forced_runs) || [];
+    if (!root) return;
+    if (!list.length) { root.innerHTML = ""; return; }
+    root.innerHTML = '<div class="subhead">Derniers forçages</div><div class="nights-list">' + list.map((n) => {
+      const lbl = NIGHT_LABELS[n.status] || n.status;
+      return '<div class="night-row status-' + esc(n.status) + '"><div><span class="badge">' + esc(lbl) + "</span> <strong>" +
+        esc(n.title || "?") + (n.year ? " (" + esc(n.year) + ")" : "") + '</strong> <span class="muted">' + esc(fmtTime(n.finished_at || n.started_at)) + "</span></div>" +
+        '<div class="fiche-line">' + esc(n.reason || "") + "</div></div>";
+    }).join("") + "</div>";
   }
 
   const DAYS_FR = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
@@ -360,6 +390,8 @@
     renderIpAlert(state.ip_alert);
     renderPlan(state.acquisition || {});
     renderNights(state.acquisition || {});
+    renderWishes((state.acquisition || {}).wishes || []);
+    renderForced(state.acquisition || {});
     renderRepair(state.repair || {});
     $("updated-at").textContent = "Mis à jour à " + fmtTime(state.now);
     $("version").textContent = "xnight-v3 " + (state.version || "");
@@ -474,6 +506,114 @@
     ev.target.disabled = true;
     try { await postJson("/api/repair/renames/apply", { apply_all: true }); setTimeout(refresh, 400); }
     catch (err) { reportRepairError("rename-list", err); ev.target.disabled = false; }
+  });
+
+  // --- Souhaits, catalogue, forçage, acquittement IP ---
+  let catalogResults = [];
+  let ctxStreamIndex = null;
+
+  $("ip-alert").addEventListener("click", async (ev) => {
+    if (!ev.target.closest("#ip-ack-btn")) return;
+    try { const data = await postJson("/api/ip/ack"); renderState(data); } catch (err) { /* silencieux */ }
+  });
+
+  async function searchWishes() {
+    const q = $("wish-search-input").value.trim();
+    if (q.length < 2) return;
+    const root = $("wish-results");
+    root.innerHTML = '<p class="muted">Recherche TMDB…</p>';
+    try {
+      const res = await fetch("/api/wishes/search?q=" + encodeURIComponent(q), { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok && data.error) throw new Error(data.error);
+      const results = data.results || [];
+      if (!results.length) { root.innerHTML = '<p class="muted">Aucun résultat TMDB.</p>'; return; }
+      root.innerHTML = results.map((r) => '<div class="wish-result"><div><strong>' + esc(r.title || r.original_title) + "</strong> (" + esc(String(r.release_date || "").slice(0, 4) || "?") + ') <div class="meta">' +
+        (r.vote_average != null ? "TMDB " + Number(r.vote_average).toFixed(1) + "/10 (" + Number(r.vote_count || 0) + " votes)" : "") + "</div></div>" +
+        '<button class="btn wish-add-btn" data-id="' + esc(r.id) + '">Demander</button></div>').join("");
+    } catch (err) { root.innerHTML = '<p class="muted">Recherche impossible : ' + esc(err.message) + "</p>"; }
+  }
+  $("wish-search-btn").addEventListener("click", searchWishes);
+  $("wish-search-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter") searchWishes(); });
+  $("wish-results").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".wish-add-btn");
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      const data = await postJson("/api/wishes", { tmdb_id: Number(btn.dataset.id) });
+      $("wish-results").innerHTML = "";
+      $("wish-search-input").value = "";
+      renderState(data);
+    } catch (err) { btn.disabled = false; $("wish-results").insertAdjacentHTML("beforeend", '<p class="muted">' + esc(err.message) + "</p>"); }
+  });
+  $("wishes-list").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".wish-cancel-btn");
+    if (!btn) return;
+    btn.disabled = true;
+    try { const data = await postJson("/api/wishes/cancel", { wish_id: Number(btn.dataset.id) }); renderState(data); } catch (err) { btn.disabled = false; }
+  });
+
+  async function searchCatalog() {
+    const q = $("catalog-search-input").value.trim();
+    if (q.length < 2) return;
+    const root = $("catalog-results");
+    $("catalog-message").textContent = "";
+    root.innerHTML = '<p class="muted">Recherche dans le catalogue du dimanche…</p>';
+    try {
+      const res = await fetch("/api/catalog/search?q=" + encodeURIComponent(q), { cache: "no-store" });
+      const data = await res.json();
+      catalogResults = data.results || [];
+      if (!catalogResults.length) { root.innerHTML = '<p class="muted">Aucun résultat (le catalogue est rafraîchi le dimanche).</p>'; return; }
+      let head = '<p class="muted">' + (data.total || catalogResults.length) + " résultat(s)" + ((data.total || 0) > catalogResults.length ? " — " + catalogResults.length + " premiers affichés" : "") + ". Clic droit sur un flux pour copier le lien ou forcer.</p>";
+      root.innerHTML = head + catalogResults.map((r, i) => {
+        const lang = r.language_hint === "vf" ? "FR déclaré" : r.language_hint === "vostfr" ? "VOSTFR" : (r.language_hint || "?");
+        return '<div class="catalog-item" data-index="' + i + '"><div><strong>' + esc(r.parsed_title || r.name) + "</strong> (" + esc(r.parsed_year || "?") + ') <span class="badge lang">' + esc(lang) + '</span> <span class="badge sub">' + esc(r.quality_hint || "qualité ?") + '</span><div class="meta">' + esc(r.name) + " · n° " + esc(r.stream_id) + "</div></div></div>";
+      }).join("");
+    } catch (err) { root.innerHTML = '<p class="muted">Recherche impossible : ' + esc(err.message) + "</p>"; }
+  }
+  $("catalog-search-btn").addEventListener("click", searchCatalog);
+  $("catalog-search-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter") searchCatalog(); });
+
+  $("catalog-results").addEventListener("contextmenu", (ev) => {
+    const item = ev.target.closest(".catalog-item");
+    if (!item) return;
+    ev.preventDefault();
+    ctxStreamIndex = Number(item.dataset.index);
+    const menu = $("catalog-menu");
+    menu.classList.remove("hidden");
+    menu.style.left = Math.min(ev.clientX, window.innerWidth - 230) + "px";
+    menu.style.top = Math.min(ev.clientY, window.innerHeight - 100) + "px";
+  });
+  document.addEventListener("click", () => { $("catalog-menu").classList.add("hidden"); });
+
+  $("catalog-menu").addEventListener("click", async (ev) => {
+    const action = ev.target.dataset.action;
+    if (!action || ctxStreamIndex === null) return;
+    const item = catalogResults[ctxStreamIndex];
+    if (!item) return;
+    $("catalog-menu").classList.add("hidden");
+    if (action === "copy") {
+      try { await navigator.clipboard.writeText(item.url); $("catalog-message").textContent = "Lien copié pour VLC : " + item.name; }
+      catch (err) { window.prompt("Copie ce lien pour VLC :", item.url); }
+      return;
+    }
+    if (action === "force") {
+      let line = "Le panneau n'a pas répondu sur l'état de la ligne.";
+      try {
+        const st = await (await fetch("/api/panel/status", { cache: "no-store" })).json();
+        if (st.ok && st.status) {
+          line = "Le panneau indique " + (st.status.active_cons != null ? st.status.active_cons : "?") + " connexion(s) active(s) sur " +
+            (st.status.max_connections != null ? st.status.max_connections : "?") + " maximum.";
+        }
+      } catch (e) { /* message par défaut */ }
+      const msg = line + "\n\nForcer le téléchargement de « " + item.name + " » maintenant ?\nTu déclares ce flux français : l'écoute automatique ne bloquera pas, le reste de la chaîne de vérification s'applique.";
+      if (!window.confirm(msg)) return;
+      try {
+        const data = await postJson("/api/force", { stream_id: String(item.stream_id) });
+        $("catalog-message").textContent = "Téléchargement forcé lancé — suivez le schéma vivant.";
+        renderState(data);
+      } catch (err) { $("catalog-message").textContent = "Forçage impossible : " + err.message; }
+    }
   });
 
   document.addEventListener("visibilitychange", handleActivityChange);
