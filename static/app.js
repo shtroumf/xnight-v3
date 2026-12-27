@@ -449,9 +449,14 @@
     const btn = ev.target.closest(".gesture-btn");
     if (!btn) return;
     btn.disabled = true;
-    try { await postJson("/api/repair/action", { rating_key: btn.dataset.rk, gesture: btn.dataset.gesture }); setTimeout(refresh, 400); }
-    catch (err) { reportRepairError("repair-lines", err); btn.disabled = false; }
-    else { btn.dataset.done = "1"; }
+    try {
+      await postJson("/api/repair/action", { rating_key: btn.dataset.rk, gesture: btn.dataset.gesture });
+      btn.dataset.done = "1";
+      setTimeout(refresh, 400);
+    } catch (err) {
+      reportRepairError("repair-lines", err);
+      btn.disabled = false;
+    }
   });
   $("rename-prepare-btn").addEventListener("click", async () => {
     try { await postJson("/api/repair/renames/prepare"); $("rename-prepare-btn").disabled = true; setTimeout(refresh, 400); }

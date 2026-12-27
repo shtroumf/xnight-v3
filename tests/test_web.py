@@ -102,6 +102,12 @@ def test_js_renders_plan_and_replacement_and_polling():
     assert "/api/repair/renames/prepare" in js and "/api/repair/inspect" in js
 
 
+def test_frontend_js_is_syntactically_valid():
+    import esprima
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    esprima.parseScript(js)  # leve une exception si le JS est invalide
+
+
 def test_repair_endpoints_validation_and_state(tmp_path: Path):
     client = make_client(tmp_path)
     state = client.get("/api/state").json()
