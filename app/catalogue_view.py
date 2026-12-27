@@ -87,6 +87,12 @@ def _plex_presence(config: Config) -> dict[str, str]:
 def build_catalogue_payload(config: Config) -> dict:
     state = config.state_dir
     lines = _build_lines(state)
+    if not lines:
+        with connect(state) as conn:
+            meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM catalog_meta").fetchall()}
+        return {"catalogue": {"fetched_at": meta.get("refreshed_at") or "", "entrees": 0, "lignes": 0,
+                              "perime": False, "present": False},
+                "bibliotheque": {"items": 0}, "lignes": []}
     presence_exact = _plex_presence(config)
     presence_tolerant: dict[str, str] = {}
     for k, lib in presence_exact.items():
