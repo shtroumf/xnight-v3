@@ -21,6 +21,7 @@ from urllib.parse import quote
 
 from .catalog_parse import normalize_title
 from .catalog_query import get_streams_by_id
+from .catalogue_refresh import refresh_catalogue
 from .catalogue_view import build_catalogue_payload
 from .db import (
     connect,
@@ -295,6 +296,16 @@ def create_app(config: Config) -> FastAPI:
         else:
             payload["panel"] = {"raison": "Identifiants de flux panel non configurés"}
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/catalogue/refresh")
+    def api_catalogue_refresh() -> JSONResponse:
+        busy_ids = ("catalogue", "orchestrateur", "telechargement", "inspection_plex", "reparation", "renommage")
+        busy = any(m["id"] in busy_ids and m["status"] in ("working", "waiting") for m in get_modules(config.state_dir))
+        if busy or job_lock.locked():
+            return JSONResponse({"ok": False, "error": "Un travail est déjà en cours (plan, nuit, inspection ou réparation) : réessaie quand il aura fini."}, status_code=409)
+        if not _start_job(refresh_catalogue, config):
+            return JSONResponse({"ok": False, "error": "Un travail est déjà en cours."}, status_code=409)
+        return JSONResponse({"ok": True, "started": True}, status_code=202)
 
     @app.post("/api/force")
     def api_force(req: ForceRequest) -> JSONResponse:

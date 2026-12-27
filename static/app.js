@@ -399,6 +399,7 @@
     renderWishes((state.acquisition || {}).wishes || []);
     renderForced(state.acquisition || {});
     renderRepair(state.repair || {});
+    updateCatalogueRefreshFromState(state);
     $("updated-at").textContent = "Mis à jour à " + fmtTime(state.now);
     $("version").textContent = "xnight-v3 " + (state.version || "");
   }
@@ -516,7 +517,33 @@
 
   // --- Souhaits, catalogue, forçage, acquittement IP ---
   let CTX_FLUX = null;
-  const CAT = { prefixe: null, lines: [], vues: [], filtres: ["", "", "", "", "", ""], tri: { col: 0, dir: 1 }, page: 0, taille: 100, loaded: false, loading: false };
+  const CAT = { prefixe: null, lines: [], vues: [], filtres: ["", "", "", "", "", ""], tri: { col: 0, dir: 1 }, page: 0, taille: 100, loaded: false, loading: false, refreshing: false, sawWorking: false, refreshStartedAt: 0 };
+
+  function updateCatalogueRefreshFromState(state) {
+    if (!CAT.refreshing) return;
+    const btn = $("catalog-refresh-btn");
+    const mod = (state.modules || []).find((m) => m.id === "catalogue");
+    const st = mod ? mod.status : "idle";
+    if (st === "working" || st === "waiting") {
+      CAT.sawWorking = true;
+      btn.textContent = "Mise à jour en cours…";
+      $("catalog-message").textContent = (mod && mod.activity) || "Mise à jour du catalogue…";
+      return;
+    }
+    if (CAT.sawWorking || (Date.now() - CAT.refreshStartedAt) > 4000) {
+      CAT.refreshing = false;
+      CAT.sawWorking = false;
+      btn.disabled = false;
+      btn.textContent = "Forcer la mise à jour";
+      if (st === "error") {
+        $("catalog-message").textContent = "Mise à jour du catalogue en échec — réessaie plus tard.";
+      } else {
+        $("catalog-message").textContent = "Catalogue mis à jour.";
+        CAT.loaded = false;
+        if (!$("panel-catalogue").classList.contains("hidden")) loadCatalogue(true);
+      }
+    }
+  }
 
   function plier(texte) {
     return String(texte == null ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -732,6 +759,25 @@
       CAT.page = 0; drawCatalogue();
     });
   });
+  $("catalog-refresh-btn").addEventListener("click", async () => {
+    const btn = $("catalog-refresh-btn");
+    btn.disabled = true;
+    btn.textContent = "Mise à jour demandée…";
+    CAT.refreshing = true;
+    CAT.sawWorking = false;
+    CAT.refreshStartedAt = Date.now();
+    try {
+      await postJson("/api/catalogue/refresh");
+      $("catalog-message").textContent = "Mise à jour du catalogue demandée…";
+      setTimeout(refresh, 400);
+    } catch (err) {
+      CAT.refreshing = false;
+      btn.disabled = false;
+      btn.textContent = "Forcer la mise à jour";
+      $("catalog-message").textContent = "Mise à jour impossible : " + err.message;
+    }
+  });
+
   $("catalog-taille").addEventListener("change", () => {
     CAT.taille = Number($("catalog-taille").value) || 100;
     try { localStorage.setItem("xnight.catalogue.taille", String(CAT.taille)); } catch (e) { /* ignore */ }
