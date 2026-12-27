@@ -65,6 +65,7 @@ class Config:
     random_delay_max: int = 15
     web_port: int = 8080
     plex_url: str = ""
+    plex_sections: tuple[str, ...] = ("Movies", "Anime")
     tz: str = "UTC"
     panel_account_url: str = "https://help.iptvv.ca/fr/account/"
     panel_base_url: str = "http://35920314.97qaz.com"
@@ -107,6 +108,9 @@ class Config:
             random_delay_max=_int(env, "RANDOM_DELAY_MAX", 15),
             web_port=_int(env, "WEB_PORT", 8080),
             plex_url=(env.get("PLEX_URL") or "").rstrip("/"),
+            plex_sections=tuple(
+                s.strip() for s in (env.get("PLEX_REPAIR_SECTIONS") or "Movies,Anime").split(",") if s.strip()
+            ),
             tz=(env.get("TZ") or "UTC").strip() or "UTC",
             panel_account_url=(
                 env.get("PANEL_ACCOUNT_URL") or "https://help.iptvv.ca/fr/account/"

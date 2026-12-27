@@ -196,6 +196,32 @@ main { padding: 1.1rem 1.4rem 2rem; max-width: 1480px; margin: 0 auto; }
 .btn.primary { background: #14384a; border-color: #2b7ea1; color: #c9f2ff; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 
+.repair-list { display: flex; flex-direction: column; gap: .6rem; margin-top: .9rem; }
+.repair-line { border: 1px solid var(--border); border-radius: 10px; padding: .75rem .85rem; background: var(--panel-2); }
+.repair-line.ameliorable { border-left: 3px solid var(--accent); }
+.repair-line.signale { border-left: 3px solid #7e5cad; }
+.repair-line.result-success { border-color: #2f6b46; }
+.repair-line.result-failed { border-color: #6c2733; }
+.repair-head { display: flex; justify-content: space-between; gap: .6rem; flex-wrap: wrap; align-items: baseline; }
+.repair-title { font-weight: 650; }
+.repair-meta { font-size: .8rem; color: var(--muted); word-break: break-word; }
+.case-list { margin: .45rem 0 .1rem; padding-left: 1.1rem; font-size: .86rem; }
+.case-list li { margin-bottom: .2rem; }
+.case-list.signal li { color: #d6bcfa; }
+.signal-title { color: #d6bcfa; font-size: .82rem; margin-top: .4rem; }
+.repair-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; align-items: center; }
+.repair-actions .btn { padding: .3rem .65rem; font-size: .8rem; }
+.result-line { margin-top: .4rem; font-size: .82rem; }
+.result-line.success { color: #b7f7cf; }
+.result-line.failed { color: #ffc2cb; }
+.rename-item { display: flex; justify-content: space-between; gap: .6rem; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding: .45rem 0; font-size: .84rem; }
+.rename-item:last-child { border-bottom: none; }
+.rename-names { word-break: break-word; }
+.rename-names .old { color: var(--muted); }
+.rename-names .new { color: var(--text); font-weight: 600; }
+.rename-status-applied { color: #b7f7cf; }
+.rename-status-failed { color: #ffc2cb; }
+
 .nights-list { display: flex; flex-direction: column; gap: .5rem; }
 .night-row { border: 1px solid var(--border); border-radius: 9px; padding: .6rem .75rem; background: var(--panel-2); }
 .night-row.status-failed { border-color: #6c2733; background: #21141a; }

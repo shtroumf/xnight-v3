@@ -43,6 +43,34 @@ def get_french_film_candidates(state_dir) -> list[FilmCandidate]:
     return list(grouped.values())
 
 
+def get_declinaisons_for_film(state_dir, titles_norm: list[str], year: int | None) -> list[dict]:
+    titles = [t for t in dict.fromkeys(titles_norm) if t]
+    if not titles or not year:
+        return []
+    ph = ",".join("?" * len(titles))
+    sql = (
+        "SELECT stream_id, name, category_name, ext, quality_hint, quality_rank, language_hint, "
+        "tags, parsed_title, parsed_year, norm_title, is_cam_ts "
+        "FROM catalog_streams WHERE norm_title IN (" + ph + ") AND parsed_year BETWEEN ? AND ? "
+        "AND is_cam_ts = 0 AND parsed_year IS NOT NULL"
+    )
+    with connect(state_dir) as conn:
+        rows = conn.execute(sql, titles + [int(year) - 1, int(year) + 1]).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            import json
+            d["tags_list"] = json.loads(d.get("tags") or "[]")
+        except Exception:
+            d["tags_list"] = []
+        txt = (str(d.get("name") or "") + " " + str(d.get("category_name") or "")).upper()
+        d["sub_hint"] = bool("VOSTFR" in txt or "MULTI-SUB" in txt or "MULTI SUB" in txt or "SUB" in (d.get("category_name") or "").upper())
+        out.append(d)
+    out.sort(key=lambda d: (d.get("quality_rank") if d.get("quality_rank") is not None else 9, str(d.get("stream_id"))))
+    return out
+
+
 def get_streams_by_id(state_dir, stream_ids: list[str]) -> dict[str, dict]:
     if not stream_ids:
         return {}

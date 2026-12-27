@@ -93,6 +93,33 @@ class TmdbClient:
         self._cache_put(key, results)
         return results
 
+    def movie_details(self, tmdb_id: int, language: str = "en-US") -> dict | None:
+        key = "details:" + str(int(tmdb_id)) + ":" + language
+        cached = self._cache_get(key)
+        if cached is not None:
+            return cached or None
+        params = {"api_key": self._key, "language": language}
+        for attempt in range(4):
+            self._rate_wait()
+            try:
+                r = httpx.get(f"{API_BASE}/movie/{int(tmdb_id)}", params=params, timeout=self._timeout)
+            except Exception:
+                if attempt == 3:
+                    return None
+                time.sleep(1 + attempt)
+                continue
+            if r.status_code == 429:
+                time.sleep(2 + attempt * 2)
+                continue
+            if r.status_code != 200:
+                self._cache_put(key, {})
+                return None
+            data = r.json() or {}
+            item = {k: data.get(k) for k in ("id", "title", "original_title", "release_date")}
+            self._cache_put(key, item)
+            return item
+        return None
+
     def lookup(self, title: str, year: int) -> dict | None:
         res = self.search_movie(title, year)
         m = match_tmdb(title, year, res)

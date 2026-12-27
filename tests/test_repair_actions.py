@@ -1,0 +1,102 @@
+from pathlib import Path
+
+import app.repair_actions as ra
+from app.config import Config
+from app.db import init_db
+from app.repair_store import get_repair_line, update_repair_line_result
+
+
+def make_cfg(tmp_path: Path) -> Config:
+    return Config.from_env(env={
+        "STATE_DIR": str(tmp_path / "state"), "WORK_DIR": str(tmp_path / "work"),
+        "DELME_DIR": str(tmp_path / "delme"), "PLEX_MOVIES_DIR": str(tmp_path / "Movies"),
+        "PLEX_ANIME_DIR": str(tmp_path / "Anime"), "TZ": "America/Toronto",
+        "TMDB_API_KEY": "k", "PLEX_TOKEN": "t", "PANEL_STREAM_USER": "u", "PANEL_STREAM_PASS": "p",
+    }, base_dir=tmp_path)
+
+
+def test_norm_entries_puts_french_audio_first_and_single_default():
+    entries = [
+        {"type": "v", "type_index": 0},
+        {"type": "a", "type_index": 0, "language": "eng", "default": True},
+        {"type": "a", "type_index": 1, "language": "fra", "default": False},
+        {"type": "a", "type_index": 2, "language": "fra", "default": True},
+        {"type": "s", "type_index": 0, "language": "fra"},
+    ]
+    out = ra._norm_entries(entries, "fra")
+    assert [e["type"] for e in out] == ["v", "a", "a", "a", "s"]
+    audios = [e for e in out if e["type"] == "a"]
+    assert audios[0]["language"] == "fra" and audios[0]["default"] is True
+    assert sum(1 for e in audios if e.get("default")) == 1
+
+
+def test_replace_existing_backs_up_and_installs(tmp_path):
+    cfg = make_cfg(tmp_path)
+    orig = tmp_path / "Movies" / "Film (2024).mkv"; orig.parent.mkdir(parents=True)
+    orig.write_bytes(b"old")
+    new = tmp_path / "work" / "new.mkv"; new.parent.mkdir(parents=True)
+    new.write_bytes(b"new")
+    line = {"local_path": str(orig), "plex_title": "Film", "year": 2024}
+    backup = ra._replace_existing(cfg, line, new)
+    assert orig.read_bytes() == b"new" and backup.read_bytes() == b"old"
+    assert "remplaces" in str(backup) and backup.exists()
+
+
+def _seed_line(cfg, tmp_path):
+    from app.repair_store import save_repair_lines
+    init_db(cfg.state_dir)
+    orig = tmp_path / "Movies" / "Film (2024).mkv"; orig.parent.mkdir(parents=True)
+    orig.write_bytes(b"original")
+    line = {"rating_key": "42", "library": "Movies", "plex_title": "Film", "original_title": "Film",
+            "year": 2024, "tmdb_id": 1, "file_path": "/x", "local_path": str(orig), "container": "mkv",
+            "width": 1280, "height": 720, "bitrate_kbps": 2000, "video_codec": "h264",
+            "audio": [{"language": "en", "channels": 2}], "subtitles": [],
+            "panel_match": {}, "status": "améliorable",
+            "cases": [{"key": "missing_fr_audio", "gesture": "add_fr_audio", "label": "x",
+                       "candidate": {"stream_id": "100", "ext": "mkv", "quality_label": "FHD"}}],
+            "signals": []}
+    save_repair_lines(cfg.state_dir, [line])
+    return orig
+
+
+def _fake_probe(path, ffprobe=None):
+    if str(path).endswith("panel.mkv"):
+        streams = [{"index": 0, "codec_type": "video", "width": 1920, "height": 1080},
+                   {"index": 1, "codec_type": "audio", "tags": {"language": "fra"}}]
+    else:
+        streams = [{"index": 0, "codec_type": "video", "width": 1280, "height": 720},
+                   {"index": 1, "codec_type": "audio", "tags": {"language": "eng"}}]
+    return {"format": {"duration": "6000"}, "streams": streams}
+
+
+def test_apply_add_fr_audio_success_replaces_and_backs_up(tmp_path, monkeypatch):
+    cfg = make_cfg(tmp_path); orig = _seed_line(cfg, tmp_path)
+    panel = tmp_path / "work" / "panel.mkv"; panel.parent.mkdir(parents=True); panel.write_bytes(b"panel")
+    monkeypatch.setattr(ra, "_download_candidate", lambda config, cand, label, progress=None, ctx=None: {"path": str(panel), "stream_id": "100", "cand": cand})
+    monkeypatch.setattr(ra, "probe_media", _fake_probe)
+    monkeypatch.setattr(ra, "verify_language_file", lambda *a, **k: {"ok": True, "reason": None})
+    monkeypatch.setattr(ra, "verify_output_structure", lambda p: {"ok": True, "reason": None, "residual_ms": {}})
+    def fake_graft(out, entries, title, **kwargs):
+        Path(out).write_bytes(b"grafted:" + ",".join(e["type"] + ":" + str(e.get("language")) for e in entries).encode())
+    monkeypatch.setattr(ra, "graft_remux", fake_graft)
+    res = ra.apply_repair_action(cfg, "42", "add_fr_audio")
+    assert res["ok"] is True
+    assert orig.read_bytes().startswith(b"grafted:") and b"a:fra" in orig.read_bytes()
+    line = get_repair_line(cfg.state_dir, "42")
+    assert line["result_status"] == "success"
+    backups = list((tmp_path / "delme" / "remplaces").rglob("*.mkv"))
+    assert backups and backups[0].read_bytes() == b"original"
+
+
+def test_apply_action_failure_keeps_original_and_stores_artifacts(tmp_path, monkeypatch):
+    cfg = make_cfg(tmp_path); orig = _seed_line(cfg, tmp_path)
+    panel = tmp_path / "work" / "panel.mkv"; panel.parent.mkdir(parents=True); panel.write_bytes(b"panel")
+    monkeypatch.setattr(ra, "_download_candidate", lambda config, cand, label, progress=None, ctx=None: (ctx["paths"].append(str(panel)) if ctx else None) or {"path": str(panel), "stream_id": "100", "cand": cand})
+    monkeypatch.setattr(ra, "probe_media", _fake_probe)
+    monkeypatch.setattr(ra, "verify_language_file", lambda *a, **k: {"ok": False, "reason": "langue non francaise detectee (en)"})
+    res = ra.apply_repair_action(cfg, "42", "add_fr_audio")
+    assert res["ok"] is False and "langue" in res["message"]
+    assert orig.read_bytes() == b"original"
+    event = Path(res["delme_path"])
+    assert event.exists() and (event / "explication.txt").exists() and (event / "panel.mkv").exists()
+    assert get_repair_line(cfg.state_dir, "42")["result_status"] == "failed"

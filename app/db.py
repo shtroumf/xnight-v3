@@ -11,7 +11,7 @@ from .architecture import MODULE_IDS, VALID_STATUSES
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -147,6 +147,68 @@ CREATE TABLE IF NOT EXISTS night_runs (
     work_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_night_runs_date ON night_runs(night_date DESC);
+
+CREATE TABLE IF NOT EXISTS plex_item_cache (
+    rating_key TEXT PRIMARY KEY,
+    updated_at TEXT,
+    payload_json TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS repair_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL,
+    notes TEXT,
+    total_items INTEGER DEFAULT 0,
+    matched_items INTEGER DEFAULT 0,
+    line_count INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS repair_lines (
+    rating_key TEXT PRIMARY KEY,
+    inspected_at TEXT NOT NULL,
+    library TEXT,
+    plex_title TEXT,
+    original_title TEXT,
+    year INTEGER,
+    tmdb_id INTEGER,
+    file_path TEXT,
+    local_path TEXT,
+    container TEXT,
+    width INTEGER,
+    height INTEGER,
+    bitrate_kbps INTEGER,
+    video_codec TEXT,
+    audio_json TEXT,
+    subtitle_json TEXT,
+    panel_match_json TEXT,
+    status TEXT NOT NULL,
+    cases_json TEXT,
+    signals_json TEXT,
+    actions_json TEXT,
+    result_status TEXT,
+    result_message TEXT,
+    result_at TEXT,
+    result_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS rename_proposals (
+    rating_key TEXT PRIMARY KEY,
+    library TEXT,
+    old_path TEXT,
+    new_path TEXT,
+    old_name TEXT,
+    new_name TEXT,
+    original_title TEXT,
+    year INTEGER,
+    tmdb_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'proposed',
+    message TEXT,
+    created_at TEXT NOT NULL,
+    applied_at TEXT
+);
 """
 
 
@@ -182,6 +244,9 @@ def init_db(state_dir: Path, modules: tuple | list | None = None) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(plan_entries)").fetchall()}
         if "original_language" not in cols:
             conn.execute("ALTER TABLE plan_entries ADD COLUMN original_language TEXT")
+        rcols = {r["name"] for r in conn.execute("PRAGMA table_info(repair_lines)").fetchall()}
+        if rcols and "actions_json" not in rcols:
+            conn.execute("ALTER TABLE repair_lines ADD COLUMN actions_json TEXT")
         conn.execute(
             "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",

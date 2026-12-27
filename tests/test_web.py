@@ -98,3 +98,16 @@ def test_js_renders_plan_and_replacement_and_polling():
     assert "function renderPlan(" in js
     assert "/api/plan/replace" in js
     assert "Fiche" in js or "fiche-line" in js
+    assert "function renderRepair(" in js and "/api/repair/action" in js
+    assert "/api/repair/renames/prepare" in js and "/api/repair/inspect" in js
+
+
+def test_repair_endpoints_validation_and_state(tmp_path: Path):
+    client = make_client(tmp_path)
+    state = client.get("/api/state").json()
+    assert "repair" in state and state["repair"]["available"] is False
+    assert "lines" in state["repair"] and "renames" in state["repair"]
+    r = client.post("/api/repair/action", json={"rating_key": "1", "gesture": "inconnu"})
+    assert r.status_code == 400
+    r = client.post("/api/repair/action", json={"rating_key": "1", "gesture": "add_fr_audio"})
+    assert r.status_code == 404

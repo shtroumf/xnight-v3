@@ -251,6 +251,103 @@
     }).join("") + "</div>";
   }
 
+  const GESTURE_LABELS = {
+    improve_video: "Améliorer l'image (garder mes pistes)",
+    improve_audio: "Améliorer le son français",
+    add_fr_audio: "Greffer la piste française",
+    add_fr_subs: "Greffer les sous-titres FR/EN",
+    add_vo: "Ajouter la version originale",
+    relabel: "Réétiqueter les langues (écoute)",
+    assemble: "Assembler les meilleures pistes",
+  };
+
+  function lineHtml(ln) {
+    const audio = ln.audio || [];
+    const subs = ln.subtitles || [];
+    const audioTxt = audio.length
+      ? audio.map((a) => (a.language || "?") + " " + (a.channels || "?") + "ch " + (a.codec || "")).join(" · ")
+      : "aucune piste audio";
+    const subTxt = subs.length
+      ? subs.map((s) => (s.language || "?") + (s.forced ? " forcé" : "")).join(" · ")
+      : "aucun sous-titre";
+    const cases = ln.cases || [];
+    const signals = ln.signals || [];
+    const buttons = [];
+    cases.forEach((c) => {
+      if (c.gesture && GESTURE_LABELS[c.gesture] && c.candidate) {
+        buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="' + esc(c.gesture) + '">' + esc(GESTURE_LABELS[c.gesture]) + "</button>");
+      }
+    });
+    signals.forEach((c) => {
+      if (c.gesture && GESTURE_LABELS[c.gesture] && c.candidate) {
+        buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="' + esc(c.gesture) + '">' + esc(GESTURE_LABELS[c.gesture]) + "</button>");
+      }
+    });
+    if (ln.status === "améliorable") {
+      buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="assemble">' + esc(GESTURE_LABELS.assemble) + "</button>");
+    }
+    buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="relabel">' + esc(GESTURE_LABELS.relabel) + "</button>");
+    const result = ln.result_status
+      ? '<div class="result-line ' + esc(ln.result_status) + '">' + (ln.result_status === "success" ? "✓ " : ln.result_status === "failed" ? "✗ " : "… ") + esc(ln.result_message || "") + "</div>"
+      : "";
+    return '<div class="repair-line ' + esc(ln.status === "améliorable" ? "ameliorable" : "signale") + (ln.result_status ? " result-" + esc(ln.result_status) : "") + '">' +
+      '<div class="repair-head"><span class="repair-title">' + esc(ln.plex_title || ln.original_title || "?") + " (" + esc(ln.year || "?") + ")</span>" +
+      '<span class="badge">' + esc(ln.library || "") + " · " + esc(ln.status || "") + "</span></div>" +
+      '<div class="repair-meta">' + esc(ln.local_path || ln.file_path || "") + "</div>" +
+      '<div class="repair-meta">Actuel : ' + esc(ln.width || "?") + "×" + esc(ln.height || "?") + " · " + esc(ln.bitrate_kbps || "?") + " kb/s · audio : " + esc(audioTxt) + " · sous-titres : " + esc(subTxt) + "</div>" +
+      (cases.length ? '<ul class="case-list">' + cases.map((c) => "<li>" + esc(c.label) + "</li>").join("") + "</ul>" : "") +
+      (signals.length ? '<div class="signal-title">Signalé (à toi de juger) :</div><ul class="case-list signal">' + signals.map((c) => "<li>" + esc(c.label) + "</li>").join("") + "</ul>" : "") +
+      '<div class="repair-actions">' + buttons.join("") + "</div>" + result + "</div>";
+  }
+
+  function renderRepair(repair) {
+    const run = repair.last_inspection;
+    const lines = repair.lines || [];
+    const counts = repair.counts || {};
+    const summary = $("repair-summary");
+    const busy = !!repair.job_running;
+    $("inspect-btn").disabled = busy;
+    $("rename-prepare-btn").disabled = busy;
+    if (!run) {
+      summary.className = "empty-block";
+      summary.textContent = "Aucune inspection pour l'instant. Clique sur « Inspecter » (rien ne tourne en fond).";
+      $("repair-lines").innerHTML = "";
+    } else {
+      const statusTxt = run.status === "running" ? "Inspection en cours…" : run.status === "success" ? "Dernière inspection terminée" : "Dernière inspection en échec";
+      const parts = [statusTxt + " le " + fmtTime(run.finished_at || run.started_at),
+        "films Plex : " + (run.total_items || 0), "trouvés au panel : " + (run.matched_items || 0),
+        "améliorables : " + (counts["améliorable"] || 0), "signalés : " + (counts["signalé"] || 0)];
+      summary.className = run.status === "failed" ? "empty-block" : "";
+      summary.innerHTML = "<strong>" + esc(parts.join(" · ")) + "</strong>" + (run.notes ? '<div class="muted">' + esc(run.notes) + "</div>" : "");
+      const total = repair.total_lines || lines.length;
+      let html = "";
+      if (total > lines.length) html += '<div class="muted">' + lines.length + " premières lignes affichées sur " + total + "</div>";
+      if (!lines.length) {
+        html += '<div class="empty-block" style="margin-top:.6rem">Aucun film améliorable ni signalé (ou inspection encore en cours).</div>';
+      } else {
+        html += '<div class="repair-list">' + lines.map(lineHtml).join("") + "</div>";
+      }
+      $("repair-lines").innerHTML = html;
+    }
+    const renames = repair.renames || [];
+    const rsum = $("rename-summary");
+    const rlist = $("rename-list");
+    if (!renames.length) {
+      rsum.textContent = "Aucune proposition de renommage. Clique sur « Préparer les renommages » pour calculer l'aperçu (rien n'est modifié).";
+      rlist.innerHTML = "";
+    } else {
+      const proposed = renames.filter((r) => r.status === "proposed").length;
+      rsum.innerHTML = esc(renames.length + (repair.renames_total > renames.length ? " premières sur " + repair.renames_total : "") + " propositions — " + proposed + " en attente") +
+        ' <button class="btn" id="rename-apply-all"' + (busy || !proposed ? " disabled" : "") + '>Tout appliquer</button>';
+      rlist.innerHTML = renames.map((r) => {
+        const st = r.status === "proposed" ? "" : '<span class="rename-status-' + esc(r.status) + '">' + esc(r.status) + (r.message ? " — " + esc(r.message) : "") + "</span>";
+        const btn = r.status === "proposed" && !busy ? '<button class="btn rename-apply-btn" data-rk="' + esc(r.rating_key) + '">Renommer</button>' : "";
+        return '<div class="rename-item"><div class="rename-names"><span class="old">' + esc(r.old_name) + '</span> → <span class="new">' + esc(r.new_name) + "</span> " + st +
+          '</div><div>' + btn + "</div></div>";
+      }).join("");
+    }
+  }
+
   let lastState = null;
 
   function renderState(state) {
@@ -260,6 +357,7 @@
     renderIpAlert(state.ip_alert);
     renderPlan(state.acquisition || {});
     renderNights(state.acquisition || {});
+    renderRepair(state.repair || {});
     $("updated-at").textContent = "Mis à jour à " + fmtTime(state.now);
     $("version").textContent = "xnight-v3 " + (state.version || "");
   }
@@ -323,6 +421,52 @@
       stopPolling();
     }
   }
+
+  async function postJson(url, body) {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    let data = {};
+    try { data = await res.json(); } catch (e) { data = {}; }
+    if (!res.ok || data.ok === false) throw new Error(data.error || ("HTTP " + res.status));
+    return data;
+  }
+
+  function reportRepairError(containerId, err) {
+    const el = $(containerId);
+    if (!el) return;
+    let note = el.querySelector(".repair-error");
+    if (!note) { note = document.createElement("div"); note.className = "result-line failed repair-error"; el.prepend(note); }
+    note.textContent = "Action impossible : " + err.message;
+  }
+
+  $("inspect-btn").addEventListener("click", async () => {
+    try { await postJson("/api/repair/inspect"); $("inspect-btn").disabled = true; setTimeout(refresh, 400); }
+    catch (err) { reportRepairError("repair-lines", err); }
+  });
+  $("repair-lines").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".gesture-btn");
+    if (!btn) return;
+    btn.disabled = true;
+    try { await postJson("/api/repair/action", { rating_key: btn.dataset.rk, gesture: btn.dataset.gesture }); setTimeout(refresh, 400); }
+    catch (err) { reportRepairError("repair-lines", err); btn.disabled = false; }
+    else { btn.dataset.done = "1"; }
+  });
+  $("rename-prepare-btn").addEventListener("click", async () => {
+    try { await postJson("/api/repair/renames/prepare"); $("rename-prepare-btn").disabled = true; setTimeout(refresh, 400); }
+    catch (err) { reportRepairError("rename-list", err); }
+  });
+  $("rename-list").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".rename-apply-btn");
+    if (!btn) return;
+    btn.disabled = true;
+    try { await postJson("/api/repair/renames/apply", { rating_key: btn.dataset.rk }); setTimeout(refresh, 400); }
+    catch (err) { reportRepairError("rename-list", err); btn.disabled = false; }
+  });
+  $("rename-summary").addEventListener("click", async (ev) => {
+    if (!ev.target.closest("#rename-apply-all")) return;
+    ev.target.disabled = true;
+    try { await postJson("/api/repair/renames/apply", { apply_all: true }); setTimeout(refresh, 400); }
+    catch (err) { reportRepairError("rename-list", err); ev.target.disabled = false; }
+  });
 
   document.addEventListener("visibilitychange", handleActivityChange);
   window.addEventListener("focus", handleActivityChange);

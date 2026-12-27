@@ -83,14 +83,24 @@
         <div class="card-head">
           <div>
             <h2>Reprise de la bibliothèque Plex</h2>
-            <p class="muted">« Profiter de la bibliothèque du panel pour améliorer MA bibliothèque Plex. » Rien ne tourne en fond : l'inspection ne démarre que lorsque tu cliques.</p>
+            <p class="muted">« Profiter de la bibliothèque du panel pour améliorer MA bibliothèque Plex. » Rien ne tourne en fond : l'inspection ne démarre que lorsque tu cliques. Elle compare les métadonnées Plex (Movies + Anime) au catalogue du panel (déclaré) ; la mesure réelle du flux panel a lieu au moment du geste.</p>
           </div>
-          <button class="btn primary" id="inspect-btn" disabled title="Disponible à l'étape 4">Inspecter</button>
+          <button class="btn primary" id="inspect-btn">Inspecter</button>
         </div>
-        <div class="empty-block">
-          L'inspection Plex (métadonnées Plex comparées au catalogue du panel) et les gestes de greffe,
-          d'assemblage et de renommage seront disponibles à l'étape 4.
+        <div id="repair-summary" class="empty-block">Aucune inspection pour l'instant.</div>
+        <div id="repair-lines"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>Renommage de la bibliothèque</h2>
+            <p class="muted">Format cible : <code>Titre original (année).mkv</code> à plat dans Movies/ ou Anime/ (titre anglais international si l'original n'est pas en alphabet latin). Aperçu avant validation ; fais d'abord un film pilote et vérifie son historique dans Plex après son scan.</p>
+          </div>
+          <button class="btn" id="rename-prepare-btn">Préparer les renommages</button>
         </div>
+        <div id="rename-summary" class="muted"></div>
+        <div id="rename-list"></div>
       </section>
     </section>
   </main>

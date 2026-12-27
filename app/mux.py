@@ -188,6 +188,57 @@ def compute_sync_shifts_from_output(out_probe: dict, selection: dict) -> dict:
     return shifts
 
 
+def graft_remux(output: str | Path, entries: list[dict], title: str,
+                input_offsets: dict[int, float] | None = None) -> None:
+    """Assemble des pistes venant de plusieurs fichiers (copie sans reencodage)."""
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if output.exists():
+        output.unlink()
+    ffmpeg = find_ffmpeg()
+    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+    for idx_in, e in enumerate(entries):
+        off = (input_offsets or {}).get(idx_in)
+        if off:
+            cmd += ["-itsoffset", f"{off:.4f}"]
+        cmd += ["-i", str(e["path"])]
+    # index des entrees inchange : chaque entree = un fichier -i dans le meme ordre
+    # (plusieurs entrees peuvent partager le meme chemin mais restent des entrees distinctes)
+    for i, e in enumerate(entries):
+        cmd += ["-map", f"{i}:{e['type']}:{e.get('type_index', 0)}"]
+    cmd += ["-c", "copy"]
+    a_count = s_count = 0
+    for i, e in enumerate(entries):
+        if e["type"] == "a":
+            cmd += [f"-metadata:s:a:{a_count}", "language=" + str(e.get("language") or "und"),
+                    f"-metadata:s:a:{a_count}", "title=" + str(e.get("title") or e.get("language") or "Audio"),
+                    f"-disposition:a:{a_count}", "default" if e.get("default") else "0"]
+            a_count += 1
+        elif e["type"] == "s":
+            cmd += [f"-metadata:s:s:{s_count}", "language=" + str(e.get("language") or "und"),
+                    f"-disposition:s:{s_count}", "0"]
+            s_count += 1
+    cmd += ["-metadata", f"title={title}", str(output)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, encoding="utf-8", errors="replace")
+    if proc.returncode != 0 or not output.exists():
+        raise MuxError("assemblage impossible (ffmpeg, code " + str(proc.returncode) + ")")
+
+
+def verify_output_loose(path: str | Path) -> dict:
+    probe = probe_media(path)
+    groups = classify_streams(probe)
+    if not groups["video"] or not groups["audio"]:
+        return {"ok": False, "reason": "piste video ou audio manquante apres reassemblage"}
+    res = output_residuals(probe)
+    max_res = res.get("max_residual_ms")
+    if max_res is not None and max_res > MAX_RESIDUAL_MS:
+        return {"ok": False, "reason": "desynchronisation residuelle " + str(max_res) + " ms (limite 20 ms)",
+                "residual_ms": res.get("residual_ms")}
+    return {"ok": True, "reason": None, "residual_ms": res.get("residual_ms"), "max_residual_ms": max_res,
+            "audio_tracks": len(groups["audio"]), "subtitle_tracks": len(groups["subtitles"]),
+            "audio_languages": [normalize_lang((a.get("tags") or {}).get("language")) for a in groups["audio"]]}
+
+
 def verify_output_structure(path: str | Path) -> dict:
     probe = probe_media(path)
     groups = classify_streams(probe)
