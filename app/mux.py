@@ -198,8 +198,8 @@ def graft_remux(output: str | Path, entries: list[dict], title: str,
     ffmpeg = find_ffmpeg()
     cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
     for idx_in, e in enumerate(entries):
-        off = (input_offsets or {}).get(idx_in)
-        if off:
+        off = float(e.get("offset_s") or 0.0) + float((input_offsets or {}).get(idx_in) or 0.0)
+        if abs(off) > 1e-6:
             cmd += ["-itsoffset", f"{off:.4f}"]
         cmd += ["-i", str(e["path"])]
     # index des entrees inchange : chaque entree = un fichier -i dans le meme ordre
@@ -224,6 +224,37 @@ def graft_remux(output: str | Path, entries: list[dict], title: str,
         raise MuxError("assemblage impossible (ffmpeg, code " + str(proc.returncode) + ")")
 
 
+def graft_remux_synced(output: str | Path, entries: list[dict], title: str,
+                       expected_residuals_ms: dict | None = None,
+                       max_passes: int = 2) -> dict:
+    """Assemble puis corrige les decalages d'entree (residus attendus, 2 passes au plus)."""
+    adjustments: dict[int, float] = {}
+    probe: dict = {}
+    for attempt in range(max(1, max_passes)):
+        graft_remux(output, entries, title, input_offsets=adjustments)
+        probe = probe_media(output)
+        groups = classify_streams(probe)
+        if not groups["video"]:
+            return probe
+        vstart = _start(groups["video"][0])
+        audio_entries = [(i, e) for i, e in enumerate(entries) if e["type"] == "a"]
+        sub_entries = [(i, e) for i, e in enumerate(entries) if e["type"] == "s"]
+        changed = False
+        if attempt + 1 < max_passes:
+            for kind, pairs, streams in (("a", audio_entries, groups["audio"]),
+                                         ("s", sub_entries, groups["subtitles"])):
+                for pos, ((idx, _e), st) in enumerate(zip(pairs, streams)):
+                    exp_ms = float((expected_residuals_ms or {}).get(kind + ":" + str(pos), 0.0))
+                    act_ms = (_start(st) - vstart) * 1000.0
+                    diff_ms = exp_ms - act_ms
+                    if abs(diff_ms) > 1.0:
+                        adjustments[idx] = adjustments.get(idx, 0.0) + diff_ms / 1000.0
+                        changed = True
+        if not changed:
+            break
+    return probe
+
+
 def verify_output_loose(path: str | Path) -> dict:
     probe = probe_media(path)
     groups = classify_streams(probe)
@@ -239,7 +270,7 @@ def verify_output_loose(path: str | Path) -> dict:
             "audio_languages": [normalize_lang((a.get("tags") or {}).get("language")) for a in groups["audio"]]}
 
 
-def verify_output_structure(path: str | Path) -> dict:
+def verify_output_structure(path: str | Path, expected_residuals_ms: dict | None = None) -> dict:
     probe = probe_media(path)
     groups = classify_streams(probe)
     if not groups["video"]:
@@ -259,12 +290,21 @@ def verify_output_structure(path: str | Path) -> dict:
         return {"ok": False, "reason": "premiere piste audio non definie par defaut"}
     vstart = _start(video)
     residuals = {}
+    a_pos = s_pos = 0
     for st in groups["audio"] + groups["subtitles"]:
+        is_audio = st.get("codec_type") == "audio"
+        short_key = ("a:" if is_audio else "s:") + str(a_pos if is_audio else s_pos)
+        if is_audio:
+            a_pos += 1
+        else:
+            s_pos += 1
         key = st.get("codec_type", "?") + ":" + str(st.get("index"))
-        residuals[key] = round(abs(_start(st) - vstart) * 1000.0, 3)
-    max_res = max(residuals.values()) if residuals else 0.0
+        actual = (_start(st) - vstart) * 1000.0
+        expected = float((expected_residuals_ms or {}).get(short_key, 0.0))
+        residuals[key] = round(actual - expected, 3)
+    max_res = max((abs(v) for v in residuals.values()), default=0.0)
     if max_res > MAX_RESIDUAL_MS:
-        return {"ok": False, "reason": "desynchronisation residuelle " + str(max_res) + " ms (limite 20 ms)",
+        return {"ok": False, "reason": "desynchronisation residuelle " + str(round(max_res, 1)) + " ms (limite 20 ms)",
                 "residual_ms": residuals, "max_residual_ms": max_res}
     return {"ok": True, "reason": None, "residual_ms": residuals, "max_residual_ms": max_res,
             "width": video.get("width"), "height": h,
@@ -300,5 +340,31 @@ def verify_language_file(path: str | Path, probe: dict, config, tmp_dir: Path) -
                 break
         return {"ok": verdict == "pass", "reason": None if verdict == "pass" else (reason or "langue non prouvee"),
                 "extracts": extracts}
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def detect_language_file(path: str | Path, probe: dict, config, tmp_dir: Path,
+                         audio_index: int = 0) -> str | None:
+    """Detecte la langue dominante d'une piste audio (code ISO 639-2, ex. eng) ou None."""
+    ffmpeg = find_ffmpeg()
+    duration = float((probe.get("format") or {}).get("duration") or 0.0)
+    positions = choose_positions(duration, count=3)
+    tmp_dir = Path(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        for pos in positions:
+            aac = tmp_dir / ("det_" + str(pos) + ".aac")
+            wav = tmp_dir / ("det_" + str(pos) + ".wav")
+            ex = extract_audio_local(ffmpeg, path, audio_index, pos, 30, aac)
+            if ex.get("exit_code") != 0 or not aac.exists() or aac.stat().st_size == 0:
+                continue
+            to_wav_16k(ffmpeg, aac, wav)
+            tr = transcribe_wav(ffmpeg, wav, config.whisper_model, config.whisper_cpu_threads)
+            if tr.get("has_speech") and (tr.get("language_probability") or 0) >= 0.60:
+                lang = normalize_lang(tr.get("language"))
+                if lang:
+                    return lang
+        return None
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

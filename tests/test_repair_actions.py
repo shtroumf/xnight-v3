@@ -88,6 +88,67 @@ def test_apply_add_fr_audio_success_replaces_and_backs_up(tmp_path, monkeypatch)
     assert backups and backups[0].read_bytes() == b"original"
 
 
+def _seed_improve_video_line(cfg, tmp_path):
+    from app.repair_store import save_repair_lines
+    init_db(cfg.state_dir)
+    orig = tmp_path / "Anime" / "Film (2010).mkv"; orig.parent.mkdir(parents=True)
+    orig.write_bytes(b"original")
+    cand = {"stream_id": "100", "ext": "mp4", "quality_label": "FHD"}
+    line = {"rating_key": "77", "library": "Anime", "plex_title": "Film", "original_title": "Film",
+            "year": 2010, "tmdb_id": 1, "file_path": "/x", "local_path": str(orig), "container": "mkv",
+            "width": 720, "height": 400, "bitrate_kbps": 2223, "video_codec": "h264",
+            "audio": [{"language": "fr", "channels": 6}], "subtitles": [],
+            "panel_match": {"best_video": cand, "best_fr": None, "best_sub": None},
+            "status": "améliorable",
+            "cases": [{"key": "image", "gesture": "improve_video", "label": "x", "candidate": cand}],
+            "signals": []}
+    save_repair_lines(cfg.state_dir, [line])
+    return orig
+
+
+def test_improve_video_adds_vo_track_and_syncs_french_audio(tmp_path, monkeypatch):
+    cfg = make_cfg(tmp_path); orig = _seed_improve_video_line(cfg, tmp_path)
+    panel = tmp_path / "work" / "panel.mp4"; panel.parent.mkdir(parents=True); panel.write_bytes(b"panel")
+    monkeypatch.setattr(ra, "_download_candidate", lambda config, cand, label, progress=None, ctx=None: {"path": str(panel), "stream_id": "100", "cand": cand})
+
+    def fake_probe(path, ffprobe=None):
+        if str(path).endswith("panel.mp4"):
+            return {"format": {"duration": "4994", "bit_rate": "2668000", "start_time": "0.101000"},
+                    "streams": [{"index": 0, "codec_type": "video", "width": 1920, "height": 1080, "start_time": "0.184422"},
+                                {"index": 1, "codec_type": "audio", "tags": {"language": "eng"}, "start_time": "0.101000"}]}
+        return {"format": {"duration": "5000", "bit_rate": "2223000", "start_time": "0.000000"},
+                "streams": [{"index": 0, "codec_type": "video", "width": 720, "height": 400, "start_time": "0.000000"},
+                            {"index": 1, "codec_type": "audio", "tags": {"language": "fre"}, "start_time": "0.000000"}]}
+
+    monkeypatch.setattr(ra, "probe_media", fake_probe)
+    monkeypatch.setattr(ra, "estimate_audio_delay", lambda *a, **k: {"ok": True, "delay_s": 0.971, "confidence": 0.7})
+    monkeypatch.setattr(ra, "_vo_language", lambda *a, **k: "eng")
+    captured = {}
+
+    def fake_graft(out, entries, title, expected_residuals_ms=None):
+        captured["entries"] = entries
+        captured["expected"] = expected_residuals_ms
+        Path(out).write_bytes(b"grafted")
+
+    monkeypatch.setattr(ra, "graft_remux_synced", fake_graft)
+    monkeypatch.setattr(ra, "verify_output_structure", lambda p, expected_residuals_ms=None: (captured.__setitem__("checked", expected_residuals_ms) or {"ok": True, "reason": None, "residual_ms": {}}))
+    monkeypatch.setattr(ra, "verify_language_file", lambda *a, **k: {"ok": True, "reason": None})
+    res = ra.apply_repair_action(cfg, "77", "improve_video")
+    assert res["ok"] is True
+    assert "eng" in res["message"] and "971" in res["message"]
+    entries = captured["entries"]
+    audios = [e for e in entries if e["type"] == "a"]
+    assert audios[0]["language"] == "fra" and audios[0]["default"] is True
+    assert audios[0].get("offset_s") in (None, 0, 0.0)
+    assert audios[1]["language"] == "eng" and audios[1]["default"] is False
+    assert audios[1]["offset_s"] == 0.971
+    video = next(e for e in entries if e["type"] == "v")
+    assert video["offset_s"] == 0.971
+    assert abs(captured["expected"]["a:0"] - (-1054.422)) <= 0.01
+    assert abs(captured["expected"]["a:1"] - (-83.422)) <= 0.01
+    assert orig.read_bytes() == b"grafted"
+
+
 def test_apply_action_failure_keeps_original_and_stores_artifacts(tmp_path, monkeypatch):
     cfg = make_cfg(tmp_path); orig = _seed_line(cfg, tmp_path)
     panel = tmp_path / "work" / "panel.mkv"; panel.parent.mkdir(parents=True); panel.write_bytes(b"panel")

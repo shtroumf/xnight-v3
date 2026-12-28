@@ -15,9 +15,10 @@ from .config import Config
 from .db import set_module_status, utc_now
 from .download import DownloadError, download_stream, fmt_bytes
 from .gateway import PanelGateway
-from .mux import (MAX_RESIDUAL_MS, MuxError, classify_streams, graft_remux, normalize_lang,
-                  output_residuals, probe_media, verify_language_file, verify_output_loose,
-                  verify_output_structure)
+from .media import estimate_audio_delay
+from .mux import (MAX_RESIDUAL_MS, MuxError, classify_streams, detect_language_file, graft_remux,
+                  graft_remux_synced, normalize_lang, output_residuals, probe_media,
+                  verify_language_file, verify_output_loose, verify_output_structure)
 from .night_utils import publish_filename, safe_filename
 from .panel_client import PanelClient
 from .repair_store import get_repair_line, update_repair_line_result
@@ -175,6 +176,43 @@ def _item_title(line: dict) -> str:
     return str(line.get("plex_title") or "film") + " (" + str(line.get("year") or "?") + ")"
 
 
+def _stream_norm_start(probe: dict, kind: str, type_index: int) -> float:
+    """Position temporelle normalisee d'une piste dans son fichier source (ffmpeg)."""
+    groups = classify_streams(probe)
+    streams = groups["video"] if kind == "v" else groups["audio"] if kind == "a" else groups["subtitles"]
+    if not (0 <= type_index < len(streams)):
+        return 0.0
+    try:
+        st = float(streams[type_index].get("start_time") or 0.0)
+    except (TypeError, ValueError):
+        st = 0.0
+    try:
+        base = float((probe.get("format") or {}).get("start_time") or 0.0)
+    except (TypeError, ValueError):
+        base = 0.0
+    return st - base
+
+
+def _vo_language(config: Config, line: dict, panel_path: str, probe: dict, tmp: Path) -> str:
+    """Langue de la piste audio du flux panel (ecoute, puis TMDB en secours)."""
+    try:
+        detected = detect_language_file(panel_path, probe, config, tmp / "lang_vo")
+    except Exception:
+        detected = None
+    if detected:
+        return detected
+    tmdb_id = line.get("tmdb_id")
+    if tmdb_id and config.tmdb_api_key:
+        try:
+            from .tmdb import TmdbClient
+            details = TmdbClient(config.tmdb_api_key, config.state_dir).movie_details(int(tmdb_id))
+            if details and details.get("original_language"):
+                return normalize_lang(details["original_language"]) or "und"
+        except Exception:
+            pass
+    return "und"
+
+
 def _graft_synced(out, entries: list[dict], title: str):
     """Assemblage + correction d'offset par entree (<= 20 ms), deux passes au plus."""
     offsets: dict[int, float] = {}
@@ -251,6 +289,16 @@ def _do_improve_video(config: Config, line: dict, gesture: str, ctx: dict) -> di
     tmp = _new_tmp_dir(config, rating_key)
     cand = _case_candidate(line, gesture)
     label = _item_title(line)
+    local = Path(line["local_path"])
+    if not local.exists():
+        raise RepairError("fichier Plex introuvable localement")
+    ex_probe = probe_media(local)
+    existing = _entries_from_probe(str(local), ex_probe)
+    ex_without_video = [e for e in existing if e["type"] != "v"]
+    fr_entry = next((e for e in ex_without_video
+                     if e["type"] == "a" and e.get("language") == "fra"), None)
+    if fr_entry is None:
+        raise RepairError("aucune piste francaise existante a conserver : ajoute d'abord la piste francaise")
     _status(config, "working", "Téléchargement — " + label)
     dl = _download_candidate(config, cand, label, progress=lambda d, t, s: _status(config, "working", "Téléchargement — " + label + " : " + fmt_bytes(d), (d / t) if t else None), ctx=ctx)
     probe = probe_media(dl["path"])
@@ -271,27 +319,74 @@ def _do_improve_video(config: Config, line: dict, gesture: str, ctx: dict) -> di
         raise RepairError("image panel non superieure apres mesure (" + str(w) + "x" + str(h) + " contre " + str(cur_class) + "p actuel)")
     if cur_bitrate and bitrate < cur_bitrate:
         raise RepairError("debit mesure du panel inferieur a ton fichier (" + str(bitrate) + " kb/s contre " + str(cur_bitrate) + " kb/s)")
-    local = Path(line["local_path"])
-    if not local.exists():
-        raise RepairError("fichier Plex introuvable localement")
-    ex_probe = probe_media(local)
-    existing = _entries_from_probe(str(local), ex_probe)
-    ex_without_video = [e for e in existing if e["type"] != "v"]
-    entries = _norm_entries([{"path": dl["path"], "type": "v", "type_index": 0}] + ex_without_video, "fra")
+
+    panel_delay_s = 0.0
+    sync_info = None
+    if groups["audio"]:
+        durations = [float((pr.get("format") or {}).get("duration") or 0.0) for pr in (probe, ex_probe)]
+        durations = [d for d in durations if d > 0]
+        sync_info = estimate_audio_delay(
+            dl["path"], 0, str(local), int(fr_entry["type_index"]), tmp / "sync",
+            duration_s=min(durations) if durations else 0.0)
+        # delay_s > 0 : l'audio francais existant est en retard sur la video du panel.
+        # On retarde la video (et sa VO) du panel d'autant pour que l'audio francais reste aligne.
+        if (sync_info.get("ok") and sync_info.get("confidence", 0.0) >= 0.20
+                and sync_info.get("delay_s", 0.0) >= 0.05):
+            panel_delay_s = round(float(sync_info["delay_s"]), 3)
+
+    entries: list[dict] = [{"path": dl["path"], "type": "v", "type_index": 0,
+                            "_start": _stream_norm_start(probe, "v", 0)}]
+    vo_lang = None
+    if groups["audio"]:
+        vo_lang = _vo_language(config, line, dl["path"], probe, tmp)
+        if vo_lang != "fra":
+            vo = {"path": dl["path"], "type": "a", "type_index": 0, "language": vo_lang,
+                  "title": "Version originale", "default": False,
+                  "_start": _stream_norm_start(probe, "a", 0)}
+            if panel_delay_s:
+                vo["offset_s"] = panel_delay_s
+            entries.append(vo)
+        else:
+            vo_lang = None
+    if panel_delay_s:
+        entries[0]["offset_s"] = panel_delay_s
+    for e in ex_without_video:
+        e = dict(e)
+        e["_start"] = _stream_norm_start(ex_probe, e["type"], int(e.get("type_index") or 0))
+        entries.append(e)
+    entries = _norm_entries(entries, "fra")
+    video_off = float(entries[0].get("offset_s") or 0.0) if entries[0]["type"] == "v" else 0.0
+    video_start = video_off + float(entries[0].get("_start") or 0.0) if entries[0]["type"] == "v" else 0.0
+    expected_residuals: dict[str, float] = {}
+    a_pos = s_pos = 0
+    for e in entries:
+        start = float(e.get("offset_s") or 0.0) + float(e.get("_start") or 0.0)
+        if e["type"] == "a":
+            expected_residuals["a:" + str(a_pos)] = round((start - video_start) * 1000.0, 3)
+            a_pos += 1
+        elif e["type"] == "s":
+            expected_residuals["s:" + str(s_pos)] = round((start - video_start) * 1000.0, 3)
+            s_pos += 1
+
     out = tmp / (rating_key + "_new.mkv")
     _status(config, "working", "Assemblage — " + label)
-    _graft_synced(out, entries, _item_title(line))
+    graft_remux_synced(out, entries, _item_title(line), expected_residuals_ms=expected_residuals)
     _status(config, "working", "Vérification — " + label)
-    chk = verify_output_structure(out)
+    chk = verify_output_structure(out, expected_residuals_ms=expected_residuals)
     if not chk.get("ok"):
         raise RepairError(str(chk.get("reason") or "verification du MKV impossible"))
-    if not any(e["type"] == "a" and e.get("language") == "fra" for e in entries):
-        raise RepairError("aucune piste francaise existante a conserver : ajoute d'abord la piste francaise")
     lang_out = verify_language_file(out, probe_media(out), config, tmp / "lang_out")
     if not lang_out.get("ok"):
         raise RepairError("langue francaise non confirmee apres assemblage : " + str(lang_out.get("reason")))
     backup = _replace_existing(config, line, out)
-    return {"message": "Image amelioree (" + str(w) + "x" + str(h) + ", " + str(bitrate) + " kb/s) et verifiee.", "backup": str(backup), "sync": chk.get("residual_ms")}
+    msg = "Image amelioree (" + str(w) + "x" + str(h) + ", " + str(bitrate) + " kb/s)"
+    if vo_lang:
+        msg += ", piste " + vo_lang + " ajoutee"
+    if panel_delay_s:
+        msg += ", audio francais resynchronise (" + str(int(round(panel_delay_s * 1000))) + " ms)"
+    msg += " et verifiee."
+    return {"message": msg, "backup": str(backup), "sync": chk.get("residual_ms"),
+            "vo_language": vo_lang, "sync_delay_ms": round(panel_delay_s * 1000)}
 
 
 def _do_subtitles(config: Config, line: dict, gesture: str, ctx: dict) -> dict:
