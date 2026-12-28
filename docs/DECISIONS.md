@@ -10,7 +10,7 @@ Date de synthèse : 2026-12-26. Source : échanges de cadrage (mode PLAN) avec l
 - **Polling 3 s**, arrêté quand l'onglet n'est pas visible ou n'a pas le focus ; reprise immédiate au retour.
 - **Python partout** (pages, orchestration, vidéo, écoute) ; **HTML + JavaScript** sans outil de compilation. **SQLite** + `WORK_DIR` séparé.
 - Un conteneur Docker sur Unraid, template Dynamix. **Secrets et chemins en variables du template** (pas de Bitwarden, pas de secret dans le fichier template). Secrets : `TMDB_API_KEY` (clé v3), `PLEX_TOKEN`, `PANEL_ACCOUNT_USER/PASS` (panneau iptvv.ca), `PANEL_STREAM_USER/PASS` (flux vidéo, différents du compte panneau).
-- Volumes : `STATE_DIR` = `/mnt/cache/Dockers/appdata/xnight-v3` (SQLite + logs + modèles) ; `WORK_DIR` séparé (à choisir par l'utilisateur) ; `DELME_DIR` = `/mnt/user/DATA/Videos/delme` ; Plex : `/mnt/user/DATA/Videos/Movies`, `/mnt/user/DATA/Videos/Anime`. `MIN_FREE_GB` configurable par l'utilisateur.
+- Volumes : `STATE_DIR` = `/mnt/cache/Dockers/appdata/xnight-v3` (SQLite + logs + modèles) ; `WORK_DIR` séparé (à choisir par l'utilisateur) ; `DELME_DIR` = `/mnt/user/DATA/xnight-work/delme` ; Plex : `/mnt/user/DATA/Videos/Movies`, `/mnt/user/DATA/Videos/Anime`. `MIN_FREE_GB` configurable par l'utilisateur.
 - **Trust but verify** : le libellé du panel est un indicateur ; la mesure réelle décide.
 - **Une seule connexion au panel à la fois**, via passerelle à verrou unique.
 - **Aucun secret** dans le code, les pages, les logs, les tests, le README ni le template Dynamix.

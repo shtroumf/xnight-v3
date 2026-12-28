@@ -66,7 +66,7 @@ Navigateur (PC/tablette, réseau local) ──HTTP──► Unraid  http://<IP U
 | Technos | Python 3.12, FastAPI/uvicorn, SQLite, ffmpeg/ffprobe, mkvmerge (mkvtoolnix), faster-whisper (CPU, pas de GPU) |
 | Dossier d'état | `STATE_DIR` = `/mnt/cache/Dockers/appdata/xnight-v3` → `/data` (SQLite, logs, modèles) |
 | Travail | `WORK_DIR` (séparé, configuré par toi dans Dynamix) → `/work` |
-| `delme/` | `/mnt/user/DATA/Videos/delme` → `/delme` (`remplaces/`, `echecs/`) |
+| `delme/` | `/mnt/user/DATA/xnight-work/delme` → `/delme` (`remplaces/`, `echecs/`) |
 | Plex | `/mnt/user/DATA/Videos/Movies` → `/media/movies` ; `/mnt/user/DATA/Videos/Anime` → `/media/anime` (fichiers **à plat**) |
 | Réglages | `MIN_FREE_GB`, `SUNDAY_START=22:00`, `SUNDAY_END=00:55`, `NIGHT_TIME=01:00`, `RANDOM_DELAY_MIN=2`, `RANDOM_DELAY_MAX=15`, `WEB_PORT=8080`, `PLEX_URL`, `TZ` |
 
@@ -173,7 +173,7 @@ Flux testé : *Coyote vs Acme*, lien déclaré français. Rapport complet : [doc
 
 - Image construite par GitHub Actions (`.github/workflows/docker-publish.yml`) et publiée en public sur `ghcr.io/shtroumf/xnight-v3:latest`.
 - Template Dynamix installé sur la clé : `/boot/config/plugins/dockerMan/templates-user/my-xnight-v3.xml`.
-- Conteneur `xnight-v3` créé et démarré par `scripts/unraid_deploy.py` (API Docker de l'Unraid `http://192.168.0.2:2375`) : port hôte `8080`, volume d'état `/mnt/cache/Dockers/appdata/xnight-v3 → /data`, `/mnt/user/DATA/Videos/xnight-work → /work` (dossier créé), `/mnt/user/DATA/Videos/delme → /delme`, `Movies`/`Anime` montés.
+- Conteneur `xnight-v3` créé et démarré par `scripts/unraid_deploy.py` (API Docker de l'Unraid `http://192.168.0.2:2375`) : port hôte `8080`, volume d'état `/mnt/cache/Dockers/appdata/xnight-v3 → /data`, `/mnt/user/DATA/xnight-work → /work` (dossier créé), `/mnt/user/DATA/xnight-work/delme → /delme` (montage configuré dans Dynamix, conforme au template), `Movies`/`Anime` montés.
 - **Secrets et `PLEX_URL` sont vides** dans le conteneur créé par l'API (aucun secret dans le dépôt ni dans le script). Ils se saisissent dans **Unraid → Docker → xnight-v3 → Edit** (template `xnight-v3`), puis **Apply**.
 
 Commandes d'exploitation (sans secret) :

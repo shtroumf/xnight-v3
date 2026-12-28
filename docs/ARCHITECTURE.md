@@ -53,7 +53,7 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | Template Dynamix | clé USB `/boot/config/plugins/dockerMan/templates-user/my-xnight-v3.xml` (installé) |
 | Volume état | `STATE_DIR` (conteneur `/data`) ← `/mnt/cache/Dockers/appdata/xnight-v3` |
 | Volume travail | `WORK_DIR` (conteneur `/work`) ← dossier distinct configuré par l'utilisateur |
-| `delme/` | `/delme` ← `/mnt/user/DATA/Videos/delme` |
+| `delme/` | `/delme` ← `/mnt/user/DATA/xnight-work/delme` |
 | Plex | `/media/movies` ← `/mnt/user/DATA/Videos/Movies` ; `/media/anime` ← `/mnt/user/DATA/Videos/Anime` |
 | Dépendances système | `ffmpeg`, `ffprobe`, `mkvmerge` (paquets Debian `ffmpeg`, `mkvtoolnix`) |
 | Dépendances Python | `fastapi`, `uvicorn[standard]`, `faster-whisper`, `httpx` |

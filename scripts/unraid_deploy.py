@@ -38,8 +38,8 @@ TEMPLATE_DIR = Path(r"\\192.168.0.2\flash\config\plugins\dockerMan\templates-use
 TEMPLATE_NAME = "my-xnight-v3.xml"
 
 STATE_DIR = "/mnt/cache/Dockers/appdata/xnight-v3"
-WORK_DIR = "/mnt/user/DATA/Videos/xnight-work"
-DELME_DIR = "/mnt/user/DATA/Videos/delme"
+WORK_DIR = "/mnt/user/DATA/xnight-work"
+DELME_DIR = "/mnt/user/DATA/xnight-work/delme"
 MOVIES_DIR = "/mnt/user/DATA/Videos/Movies"
 ANIME_DIR = "/mnt/user/DATA/Videos/Anime"
 
