@@ -326,8 +326,12 @@
     if (ln.status === "signalé") {
       buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="relabel">' + esc(GESTURE_LABELS.relabel) + "</button>");
     }
+    const resultData = ln.result || {};
     const result = ln.result_status
-      ? '<div class="result-line ' + esc(ln.result_status) + '">' + (ln.result_status === "success" ? "✓ " : ln.result_status === "failed" ? "✗ " : "… ") + esc(ln.result_message || "") + "</div>"
+      ? '<div class="result-line ' + esc(ln.result_status) + '">' + (ln.result_status === "success" ? "✓ " : ln.result_status === "failed" ? "✗ " : "… ") + esc(ln.result_message || "") + "</div>" +
+        (ln.result_status === "failed" && resultData.delme_path
+          ? '<div class="fiche-line">Fichiers et explication conservés dans : ' + esc(resultData.delme_path) + "</div>"
+          : "")
       : "";
     return '<div class="repair-line ' + esc(ln.status === "améliorable" ? "ameliorable" : "signale") + (ln.result_status ? " result-" + esc(ln.result_status) : "") + '">' +
       '<div class="repair-head"><span class="repair-title">' + esc(ln.plex_title || ln.original_title || "?") + " (" + esc(ln.year || "?") + ")</span>" +

@@ -482,6 +482,7 @@ def apply_repair_action(config: Config, rating_key: str, gesture: str) -> dict:
         if tmp.exists():
             paths += [str(p) for p in tmp.glob("*") if p.is_file()]
         event = _cleanup_failed(config, line, gesture, reason, paths)
-        _status(config, "error", "Réparation en échec — voir le résultat")
         update_repair_line_result(state, rating_key, "failed", reason, {"delme_path": str(event)})
+        _status(config, "error", "Réparation en échec — " + _item_title(line) + " : " + reason +
+                " (détail dans l'onglet Reprise Plex)")
         return {"ok": False, "message": reason, "delme_path": str(event)}

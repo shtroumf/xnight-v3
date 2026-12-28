@@ -2,7 +2,7 @@ from pathlib import Path
 
 import app.repair_actions as ra
 from app.config import Config
-from app.db import init_db
+from app.db import get_modules, init_db
 from app.repair_store import get_repair_line, update_repair_line_result
 
 
@@ -100,3 +100,7 @@ def test_apply_action_failure_keeps_original_and_stores_artifacts(tmp_path, monk
     event = Path(res["delme_path"])
     assert event.exists() and (event / "explication.txt").exists() and (event / "panel.mkv").exists()
     assert get_repair_line(cfg.state_dir, "42")["result_status"] == "failed"
+    mod = next(m for m in get_modules(cfg.state_dir) if m["id"] == "reparation")
+    assert mod["status"] == "error"
+    assert "Film (2024)" in mod["activity"] and "langue" in mod["activity"]
+    assert "Reprise Plex" in mod["activity"]
