@@ -117,6 +117,15 @@ def test_js_renders_plan_and_replacement_and_polling():
     assert 'data-tab="catalogue"' in html and "panel-catalogue" in html
     assert "tmdb-hover-card" in html and "catalog-table" in html
     assert 'id="module-tooltip"' in html
+    assert "/static/app.js?v=" in html and "/static/style.css?v=" in html
+
+
+def test_static_assets_are_not_cached(tmp_path: Path):
+    client = make_client(tmp_path)
+    for path in ("/static/app.js", "/static/style.css"):
+        res = client.get(path)
+        assert res.status_code == 200
+        assert res.headers.get("cache-control") == "no-store"
 
 
 def test_frontend_js_is_syntactically_valid():

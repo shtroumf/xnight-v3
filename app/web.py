@@ -84,6 +84,13 @@ def create_app(config: Config) -> FastAPI:
     app.state.job_lock = job_lock
     init_db(config.state_dir)
 
+    @app.middleware("http")
+    async def no_cache_static(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     def _start_job(fn, *args, **kwargs) -> bool:
         if not job_lock.acquire(blocking=False):
             return False

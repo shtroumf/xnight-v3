@@ -90,6 +90,8 @@ Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catal
 5. Pour chaque candidat : présence Plex, puis pré-examen réel sous verrou + rythme aléatoire (sonde ffmpeg, résolution ≥ 720p mesurée, audio, 3 extraits de 30 s + 2 si besoin, transcription CPU, règle C avec seuil de confiance 0,60). Un échec passe au candidat suivant.
 6. À `SUNDAY_END` (ou quand 7 + 3 sont acceptés) : plan figé dans `plan_entries`, run dans `plan_runs` (`ready`, `partial` ou `empty`).
 
+Les assets `/static/*` sont servis avec `Cache-Control: no-store` et `index.html` les référence avec `?v=6` pour éviter qu'un navigateur garde une ancienne version de `app.js` ou `style.css` après une mise à jour.
+
 ### Schéma vivant
 
 Le dashboard reçoit `/api/state` et affiche les modules groupés (`Pilotage`, `Plan du dimanche`, `Chaîne de nuit`, `Reprise Plex`). Un carré s'illumine (`.status-working`, pulsation) quand la brique correspondante a écrit `working` dans la table `modules` ; `waiting` (bleu) = en attente (ex. verrou, plan), `error` (rouge) = échec, `idle` = repos. Le navigateur ne mesure rien lui-même. Au survol (ou au focus clavier) d'une étape, une infobulle (`#module-tooltip`) décrit ce qu'elle fait avec des exemples, comment le logiciel y arrive (déclencheur et étapes précédentes), l'activité en cours et, en `error`, le détail persistent (`error_detail`) et une piste de correction.
