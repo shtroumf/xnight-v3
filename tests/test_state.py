@@ -48,3 +48,20 @@ def test_progress_is_clamped(tmp_path: Path):
     set_module_status(tmp_path, "publication", "working", progress=1.7)
     m = {x["id"]: x for x in get_modules(tmp_path)}["publication"]
     assert m["progress"] == 1.0
+
+
+def test_modules_expose_tooltip_metadata_and_error_details(tmp_path: Path):
+    init_db(tmp_path)
+    modules = {m["id"]: m for m in get_modules(tmp_path)}
+    m = modules["telechargement"]
+    assert m["description"] and len(m["examples"]) >= 2
+    assert m["how"] and m["error_hint"]
+    assert m["error_detail"] is None
+    set_module_status(tmp_path, "telechargement", "error", "Échec du téléchargement",
+                      error_detail="Raison : coupure réseau\nDossier : /delme/echecs/x")
+    m = {x["id"]: x for x in get_modules(tmp_path)}["telechargement"]
+    assert m["status"] == "error"
+    assert "coupure réseau" in m["error_detail"]
+    set_module_status(tmp_path, "telechargement", "idle")
+    m = {x["id"]: x for x in get_modules(tmp_path)}["telechargement"]
+    assert m["error_detail"] is None

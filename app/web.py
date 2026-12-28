@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from . import __version__
 from .architecture import GROUPS
-from .config import Config
+from .config import Config, redact
 import sqlite3
 
 from urllib.parse import quote
@@ -103,6 +103,10 @@ def create_app(config: Config) -> FastAPI:
 
     def _state_payload() -> dict:
         modules = get_modules(config.state_dir)
+        secrets = config.secret_values()
+        for module in modules:
+            if module.get("error_detail"):
+                module["error_detail"] = redact(module["error_detail"], secrets)
         meta = get_meta(config.state_dir)
         plan_state = get_plan(config.state_dir)
         latest_run = plan_state["runs"][0] if plan_state["runs"] else None

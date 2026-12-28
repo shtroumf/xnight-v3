@@ -41,9 +41,10 @@ class NightFailure(RuntimeError):
         self.module = module
 
 
-def _status(state_dir, module: str, status: str, activity: str | None = None, progress: float | None = None) -> None:
+def _status(state_dir, module: str, status: str, activity: str | None = None, progress: float | None = None,
+            error_detail: str | None = None) -> None:
     try:
-        set_module_status(state_dir, module, status, activity, progress)
+        set_module_status(state_dir, module, status, activity, progress, error_detail=error_detail)
     except Exception:
         pass
 
@@ -65,7 +66,14 @@ def _finish_failure(config: Config, entry: dict, night_date: str, work: dict, fa
     work["failure_reason"] = failure.reason
     _reset_modules(state)
     module = failure.module if failure.module in NIGHT_MODULES else "orchestrateur"
-    _status(state, module, "error", "Échec — voir dernières nuits")
+    detail = (
+        "Film : " + str(entry.get("title") or "?") + " (" + str(entry.get("year") or "?") + ")\n"
+        "Étape : " + str(failure.step) + "\n"
+        "Raison : " + str(failure.reason) + "\n"
+        "Dossier : " + str(event_dir) + "\n"
+        "Rien n'a été publié dans Plex ; les artefacts et explication.txt sont dans ce dossier."
+    )
+    _status(state, module, "error", "Échec — " + failure.reason, error_detail=detail)
     update_night_run(state, night_date, status="failed", step=failure.step,
                      reason=failure.reason, delme_path=str(event_dir), work=work)
     return get_night_run(state, night_date)

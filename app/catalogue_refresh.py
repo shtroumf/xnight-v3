@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 
 from .catalog_store import save_catalog_snapshot
-from .config import Config
+from .config import Config, redact
 from .db import set_module_status
 from .gateway import PanelGateway
 from .panel_client import PanelClient
@@ -12,9 +12,11 @@ from .panel_client import PanelClient
 log = logging.getLogger(__name__)
 
 
-def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None) -> None:
+def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None,
+            error_detail: str | None = None) -> None:
     try:
-        set_module_status(config.state_dir, "catalogue", status, activity, progress)
+        set_module_status(config.state_dir, "catalogue", status, activity, progress,
+                          error_detail=error_detail)
     except Exception:
         pass
 
@@ -36,6 +38,11 @@ def refresh_catalogue(config: Config, client: PanelClient | None = None) -> dict
         log.info("catalogue mis a jour manuellement : %s flux, %s categories", stats["streams"], stats["categories"])
         return {"ok": True, "categories": stats["categories"], "streams": stats["streams"]}
     except Exception as exc:
-        _status(config, "error", "Mise à jour du catalogue en échec")
+        detail = ("Mise à jour du catalogue impossible (" + type(exc).__name__ +
+                  (": " + redact(str(exc), config.secret_values())[:300] if str(exc) else "") + ").\n"
+                  "Vérifier l'accès au panel, le verrou panel et l'espace disque de STATE_DIR ; "
+                  "le snapshot précédent reste en base.")
+        _status(config, "error", "Mise à jour du catalogue en échec — " + type(exc).__name__,
+                error_detail=detail)
         log.warning("mise a jour manuelle du catalogue impossible (%s)", type(exc).__name__)
         return {"ok": False, "error": "Mise à jour du catalogue impossible (" + type(exc).__name__ + ")"}

@@ -165,3 +165,7 @@ def test_apply_action_failure_keeps_original_and_stores_artifacts(tmp_path, monk
     assert mod["status"] == "error"
     assert "Film (2024)" in mod["activity"] and "langue" in mod["activity"]
     assert "Reprise Plex" in mod["activity"]
+    assert "Film : Film (2024)" in mod["error_detail"]
+    assert "Geste : add_fr_audio" in mod["error_detail"]
+    assert "langue non francaise" in mod["error_detail"]
+    assert str(event) in mod["error_detail"]

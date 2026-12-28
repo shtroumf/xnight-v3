@@ -25,7 +25,7 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | --- | --- | --- |
 | `Config` | Lecture des variables d'environnement, valeurs par défaut, secrets exclus de `repr()`/`public_settings()` | `app/config.py` |
 | `redact` / `mask_url` | Masquage des secrets, identifiants d'URL et paramètres sensibles | `app/config.py` |
-| `architecture.MODULES` | Registre des 16 modules du schéma vivant (identifiant, libellé, groupe, ordre) | `app/architecture.py` |
+| `architecture.MODULES` | Registre des 16 modules du schéma vivant (identifiant, libellé, groupe, ordre, description, exemples, chemin d'arrivée, piste de correction) | `app/architecture.py` |
 | `db` | Schéma SQLite, état des modules, méta, événements IP ; `WAL`, écritures tout ou rien | `app/db.py` |
 | `web.create_app` | Serveur FastAPI : `/`, `/static/*`, `/api/state`, `/healthz` | `app/web.py` |
 | `app/__main__.py` | Démarrage du conteneur (`python -m app`) ; crée les dossiers, configure les logs masqués, lance uvicorn | `app/__main__.py` |
@@ -64,10 +64,10 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | Table | Contenu |
 | --- | --- |
 | `meta` | `schema_version` et métadonnées simples |
-| `modules` | État vivant des 16 modules : `status` ∈ `idle`, `working`, `waiting`, `error`, `activity`, `progress` (0–1), `updated_at` (UTC) |
+| `modules` | État vivant des 16 modules : `status` ∈ `idle`, `working`, `waiting`, `error`, `activity`, `progress` (0–1), `error_detail` (raison, étape, dossier delme d'un échec ; effacé au retour à `idle`), `updated_at` (UTC) |
 | `ip_events` | Changements d'IPv4 publique : `old_ip`, `new_ip`, `detected_at`, `acknowledged_at` |
 
-Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`, migrée avec `original_language` en v3), `plan_rejects`. Étape 3 (schéma v3) : `night_runs` (une ligne par date : statut `in_progress`/`success`/`failed`/`already_present`/`empty`, étape, raison, chemins publié/delme, `work_json` pour la reprise). Étape 4 (schéma v4) : `plex_item_cache` (métadonnées détaillées Plex par ratingKey + updatedAt), `repair_runs`, `repair_lines` (une ligne par film améliorable ou signalé, cases/signaux/panel_match JSON, résultat du geste), `rename_proposals` (aperçu ancien → nouveau, statut). Étape 5 (schéma v5) : `wishes` (souhaits TMDB, statut actif/planifié/déjà dans Plex/annulé, raison datée) ; les forçages réutilisent `night_runs` avec une clé `force-…` ; `ip_events` (déjà en v1) + `meta.public_ip` / `ip_daily_date`. Endpoints : `GET /api/wishes/search`, `POST /api/wishes`, `POST /api/wishes/cancel`, `GET /api/catalog/search`, `GET /api/panel/status`, `POST /api/force`, `POST /api/ip/ack`. Ordonnanceur : vérification IP quotidienne à `IP_CHECK_TIME` et avant plan/nuit.
+Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`, migrée avec `original_language` en v3), `plan_rejects`. Étape 3 (schéma v3) : `night_runs` (une ligne par date : statut `in_progress`/`success`/`failed`/`already_present`/`empty`, étape, raison, chemins publié/delme, `work_json` pour la reprise). Étape 4 (schéma v4) : `plex_item_cache` (métadonnées détaillées Plex par ratingKey + updatedAt), `repair_runs`, `repair_lines` (une ligne par film améliorable ou signalé, cases/signaux/panel_match JSON, résultat du geste), `rename_proposals` (aperçu ancien → nouveau, statut). Étape 5 (schéma v5) : `wishes` (souhaits TMDB, statut actif/planifié/déjà dans Plex/annulé, raison datée) ; les forçages réutilisent `night_runs` avec une clé `force-…` ; `ip_events` (déjà en v1) + `meta.public_ip` / `ip_daily_date`. Endpoints : `GET /api/wishes/search`, `POST /api/wishes`, `POST /api/wishes/cancel`, `GET /api/catalog/search`, `GET /api/panel/status`, `POST /api/force`, `POST /api/ip/ack`. Ordonnanceur : vérification IP quotidienne à `IP_CHECK_TIME` et avant plan/nuit. Schéma v6 : colonne `modules.error_detail` (migration `ALTER TABLE` automatique).
 
 ### Reprise Plex (étape 4)
 
@@ -92,7 +92,7 @@ Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catal
 
 ### Schéma vivant
 
-Le dashboard reçoit `/api/state` et affiche les modules groupés (`Pilotage`, `Plan du dimanche`, `Chaîne de nuit`, `Reprise Plex`). Un carré s'illumine (`.status-working`, pulsation) quand la brique correspondante a écrit `working` dans la table `modules` ; `waiting` (bleu) = en attente (ex. verrou, plan), `error` (rouge) = échec, `idle` = repos. Le navigateur ne mesure rien lui-même.
+Le dashboard reçoit `/api/state` et affiche les modules groupés (`Pilotage`, `Plan du dimanche`, `Chaîne de nuit`, `Reprise Plex`). Un carré s'illumine (`.status-working`, pulsation) quand la brique correspondante a écrit `working` dans la table `modules` ; `waiting` (bleu) = en attente (ex. verrou, plan), `error` (rouge) = échec, `idle` = repos. Le navigateur ne mesure rien lui-même. Au survol (ou au focus clavier) d'une étape, une infobulle (`#module-tooltip`) décrit ce qu'elle fait avec des exemples, comment le logiciel y arrive (déclencheur et étapes précédentes), l'activité en cours et, en `error`, le détail persistent (`error_detail`) et une piste de correction.
 
 ## Fraîcheur du dashboard
 

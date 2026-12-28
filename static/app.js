@@ -37,6 +37,7 @@
     $("panel-acquisition").classList.toggle("hidden", name !== "acquisition");
     $("panel-reprise").classList.toggle("hidden", name !== "reprise");
     $("panel-catalogue").classList.toggle("hidden", name !== "catalogue");
+    hideModuleTooltip();
     if (name === "catalogue") {
       loadCatalogue();
     } else {
@@ -48,9 +49,101 @@
   });
 
   // --- Rendu du schéma vivant ---
+  let tooltipModuleId = null;
+
+  function buildModuleTooltip(m) {
+    const status = STATUS_LABELS[m.status] ? m.status : "idle";
+    let html = '<div class="mt-head"><strong>' + esc(m.label) + '</strong>' +
+      '<span class="mt-status mt-status-' + status + '">' + esc(STATUS_LABELS[status]) + "</span></div>";
+    if (m.group_name) html += '<div class="mt-group">' + esc(m.group_name) + "</div>";
+    if (m.description) html += '<p class="mt-desc">' + esc(m.description) + "</p>";
+    const examples = m.examples || [];
+    if (examples.length) {
+      html += '<div class="mt-section"><div class="mt-title">Exemples</div><ul class="mt-list">' +
+        examples.map((e) => "<li>" + esc(e) + "</li>").join("") + "</ul></div>";
+    }
+    if (m.how) {
+      html += '<div class="mt-section"><div class="mt-title">Comment le logiciel arrive ici</div>' +
+        '<p class="mt-text">' + esc(m.how) + "</p></div>";
+    }
+    const now = [];
+    if (m.activity) now.push("Activité : " + m.activity);
+    if (m.progress != null) now.push("Progression : " + Math.round(m.progress * 100) + " %");
+    if (m.updated_at) now.push("Mis à jour : " + fmtTime(m.updated_at));
+    if (now.length) {
+      html += '<div class="mt-section"><div class="mt-title">En ce moment</div>' +
+        '<p class="mt-text">' + esc(now.join(" · ")) + "</p></div>";
+    }
+    if (status === "error") {
+      html += '<div class="mt-section mt-error"><div class="mt-title">Détail de l\'erreur</div>' +
+        '<p class="mt-text">' + esc(m.error_detail || m.activity || "Aucun détail enregistré.") + "</p>";
+      if (m.error_hint) html += '<p class="mt-hint">Piste : ' + esc(m.error_hint) + "</p>";
+      html += "</div>";
+    }
+    return html;
+  }
+
+  function positionModuleTooltip(tile, ev) {
+    const tip = $("module-tooltip");
+    if (!tip) return;
+    const margin = 12;
+    let x;
+    let y;
+    const hasPointer = ev && typeof ev.clientX === "number" && typeof ev.clientY === "number" &&
+      (ev.clientX || ev.clientY);
+    if (hasPointer) {
+      x = ev.clientX + 16;
+      y = ev.clientY + 16;
+    } else {
+      const r = tile.getBoundingClientRect();
+      x = r.left;
+      y = r.bottom + 8;
+    }
+    const tr = tip.getBoundingClientRect();
+    if (x + tr.width > window.innerWidth - margin) {
+      x = Math.max(margin, window.innerWidth - tr.width - margin);
+    }
+    if (y + tr.height > window.innerHeight - margin) {
+      const anchorY = hasPointer ? ev.clientY : tile.getBoundingClientRect().top;
+      const above = anchorY - tr.height - 12;
+      y = above >= margin ? above : Math.max(margin, window.innerHeight - tr.height - margin);
+    }
+    tip.style.left = Math.round(x) + "px";
+    tip.style.top = Math.round(y) + "px";
+  }
+
+  function showModuleTooltip(m, tile, ev) {
+    const tip = $("module-tooltip");
+    if (!tip || !m) return;
+    tooltipModuleId = m.id;
+    tip.innerHTML = buildModuleTooltip(m);
+    tip.classList.remove("hidden");
+    positionModuleTooltip(tile, ev);
+  }
+
+  function hideModuleTooltip() {
+    tooltipModuleId = null;
+    const tip = $("module-tooltip");
+    if (tip) {
+      tip.classList.add("hidden");
+      tip.innerHTML = "";
+    }
+  }
+
+  function bindModuleTooltip(tile, m) {
+    tile.tabIndex = 0;
+    tile.addEventListener("mouseenter", (ev) => showModuleTooltip(m, tile, ev));
+    tile.addEventListener("focus", () => showModuleTooltip(m, tile, null));
+    tile.addEventListener("mouseleave", hideModuleTooltip);
+    tile.addEventListener("blur", hideModuleTooltip);
+  }
+
   function renderModules(modules, groups) {
+    const openId = tooltipModuleId;
     const root = $("schema");
     root.innerHTML = "";
+    const byId = {};
+    const tiles = {};
     groups.forEach((groupName) => {
       const list = modules.filter((m) => m.group_name === groupName);
       if (!list.length) return;
@@ -65,6 +158,8 @@
         tile.className = "module status-" + status;
         tile.dataset.module = m.id;
         tile.dataset.status = status;
+        tile.setAttribute("aria-label", m.label + " — " + (m.activity || STATUS_LABELS[status]) +
+          " (survol ou focus pour le détail)");
         const progressPct = m.progress == null ? null : Math.round(m.progress * 100);
         tile.innerHTML =
           '<div class="module-top"><span class="module-dot"></span>' +
@@ -73,10 +168,28 @@
           (progressPct != null
             ? '<div class="module-progress"><i style="width:' + progressPct + '%"></i></div>'
             : "");
+        bindModuleTooltip(tile, m);
+        byId[m.id] = m;
+        tiles[m.id] = tile;
         group.appendChild(tile);
       });
       root.appendChild(group);
     });
+    if (openId) {
+      const tip = $("module-tooltip");
+      if (!tiles[openId] || !tip || tip.classList.contains("hidden")) {
+        hideModuleTooltip();
+      } else {
+        const oldRect = tip.getBoundingClientRect();
+        tip.innerHTML = buildModuleTooltip(byId[openId]);
+        const newRect = tip.getBoundingClientRect();
+        const margin = 12;
+        const x = Math.min(oldRect.left, Math.max(margin, window.innerWidth - newRect.width - margin));
+        const y = Math.min(oldRect.top, Math.max(margin, window.innerHeight - newRect.height - margin));
+        tip.style.left = Math.round(Math.max(margin, x)) + "px";
+        tip.style.top = Math.round(Math.max(margin, y)) + "px";
+      }
+    }
   }
 
   function renderActivity(modules) {
@@ -841,7 +954,10 @@
 
   document.addEventListener("visibilitychange", handleActivityChange);
   window.addEventListener("focus", handleActivityChange);
-  window.addEventListener("blur", () => stopPolling("En pause — fenêtre sans focus"));
+  window.addEventListener("blur", () => { hideModuleTooltip(); stopPolling("En pause — fenêtre sans focus"); });
+  window.addEventListener("scroll", hideModuleTooltip, true);
+  window.addEventListener("resize", hideModuleTooltip);
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") hideModuleTooltip(); });
   window.addEventListener("beforeunload", stop);
 
   // État initial : on démarre seulement si la page est active

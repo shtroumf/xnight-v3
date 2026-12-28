@@ -137,6 +137,11 @@ def test_night_failure_keeps_artifacts_in_delme_and_never_publishes(tmp_path, mo
     n = len(calls)
     run2 = nj.run_night_job(cfg, "2026-12-28", make_entry(), "2026-12-28", client=FakePanel(), plex=FakePlex())
     assert run2["status"] == "failed" and len(calls) == n
+    err = [m for m in get_modules(cfg.state_dir) if m["status"] == "error"]
+    assert len(err) == 1 and err[0]["id"] == "verification"
+    assert "Film Test (2024)" in err[0]["error_detail"]
+    assert "langue non francaise" in err[0]["error_detail"]
+    assert str(event) in err[0]["error_detail"]
 
 
 def test_night_resumes_after_crash_without_redownloading(tmp_path, monkeypatch):

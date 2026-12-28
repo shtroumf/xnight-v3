@@ -7,7 +7,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from .config import Config
+from .config import Config, redact
 from .db import set_module_status
 from .night_utils import publish_filename, safe_filename
 from .plex_library import PlexLibraryClient, get_cached_details, resolve_local_path, summarize_item
@@ -17,9 +17,11 @@ from .tmdb import TmdbClient
 log = logging.getLogger(__name__)
 
 
-def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None) -> None:
+def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None,
+            error_detail: str | None = None) -> None:
     try:
-        set_module_status(config.state_dir, "renommage", status, activity, progress)
+        set_module_status(config.state_dir, "renommage", status, activity, progress,
+                          error_detail=error_detail)
     except Exception:
         pass
 
@@ -109,7 +111,11 @@ def build_rename_proposals(config: Config, max_workers: int = 6) -> dict:
         _status(config, "idle")
         return {"ok": True, "proposals": len(proposals), "total": total, "skipped": skipped}
     except Exception as exc:
-        _status(config, "error", "Préparation des renommages en échec")
+        detail = ("Préparation des renommages impossible (" + type(exc).__name__ +
+                  (": " + redact(str(exc), config.secret_values())[:300] if str(exc) else "") + ").\n"
+                  "Vérifier l'accès à Plex, la clé TMDB et les chemins des bibliothèques.")
+        _status(config, "error", "Préparation des renommages en échec — " + type(exc).__name__,
+                error_detail=detail)
         return {"ok": False, "error": type(exc).__name__}
 
 

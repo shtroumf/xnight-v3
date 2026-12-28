@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .catalog_parse import normalize_title
 from .catalog_query import get_declinaisons_for_film
-from .config import Config
+from .config import Config, redact
 from .db import connect, set_module_status
 from .plex_library import (PlexLibraryClient, get_cached_details, resolve_local_path,
                            summarize_item, video_class)
@@ -17,9 +17,11 @@ log = logging.getLogger(__name__)
 _QVALUE = {"4K": 2160, "FHD": 1080, "HD": 720, "SD": 480, None: 720}
 
 
-def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None) -> None:
+def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None,
+            error_detail: str | None = None) -> None:
     try:
-        set_module_status(config.state_dir, "inspection_plex", status, activity, progress)
+        set_module_status(config.state_dir, "inspection_plex", status, activity, progress,
+                          error_detail=error_detail)
     except Exception:
         pass
 
@@ -141,11 +143,18 @@ def run_inspection(config: Config, max_items: int | None = None, max_workers: in
             finish_repair_run(state, run_id, "failed",
                               "Catalogue du panel vide : il est rafraîchi le dimanche (aucune inspection possible).",
                               0, 0, 0)
+            _status(config, "error", "Inspection impossible — catalogue vide",
+                    error_detail="Le catalogue du panel est vide.\n"
+                                 "Utiliser le bouton « Forcer la mise à jour » dans l'onglet Catalogue, "
+                                 "puis relancer « Inspecter ».")
             return {"ok": False, "notes": "catalogue vide"}
         plex = PlexLibraryClient(config.plex_url, config.plex_token)
         sections = plex.movie_sections(tuple(config.plex_sections))
         if not sections:
             finish_repair_run(state, run_id, "failed", "Aucune section Plex Movies/Anime trouvee.", 0, 0, 0)
+            _status(config, "error", "Inspection impossible — aucune section Plex",
+                    error_detail="Aucune section Plex Movies/Anime n'a été trouvée.\n"
+                                 "Vérifier PLEX_URL, PLEX_TOKEN et PLEX_REPAIR_SECTIONS.")
             return {"ok": False, "notes": "aucune section"}
         all_items = []
         for sec in sections:
@@ -207,5 +216,8 @@ def run_inspection(config: Config, max_items: int | None = None, max_workers: in
         return {"ok": True, "total": total, "matched": len(matched), "lines": lines_count, "notes": notes}
     except Exception as exc:
         finish_repair_run(state, run_id, "failed", "Inspection impossible (" + type(exc).__name__ + ").", 0, 0, lines_count)
-        _status(config, "error", "Inspection en échec")
+        _status(config, "error", "Inspection en échec",
+                error_detail="Inspection Plex impossible (" + type(exc).__name__ + " : " +
+                             redact(str(exc), config.secret_values())[:300] + ").\n"
+                             "Vérifier l'accès à Plex, aux fichiers locaux et les logs du conteneur.")
         return {"ok": False, "notes": type(exc).__name__}

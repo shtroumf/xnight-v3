@@ -46,13 +46,21 @@ def test_api_state_exposes_modules_but_no_secret(tmp_path: Path):
     mod = {m["id"]: m for m in state["modules"]}["telechargement"]
     assert mod["status"] == "working"
     assert mod["activity"] == "Essai"
+    assert mod["description"] and mod["examples"] and mod["how"] and mod["error_hint"]
+    set_module_status(tmp_path / "state", "publication", "error", "Échec",
+                      error_detail="Raison : disque plein (token=stream-pass-xyz)\nDossier : /delme/echecs/test")
+    res2 = client.get("/api/state")
+    body2 = res2.text
+    pub = {m["id"]: m for m in res2.json()["modules"]}["publication"]
+    assert pub["status"] == "error" and "disque plein" in pub["error_detail"]
+    assert "stream-pass-xyz" not in body2 and "token=***" in pub["error_detail"]
     for secret in (
         "tmdb-secret-0123456789",
         "plex-secret-abcdef",
         "account-pass-xyz",
         "stream-pass-xyz",
     ):
-        assert secret not in body
+        assert secret not in body and secret not in body2
 
 
 def test_healthz(tmp_path: Path):
@@ -103,9 +111,12 @@ def test_js_renders_plan_and_replacement_and_polling():
     assert "/api/repair/renames/prepare" in js and "/api/repair/inspect" in js
     assert "function loadCatalogue(" in js and "/api/catalogue" in js
     assert "tmdb-link" in js and "showTmdbHover" in js
+    assert "buildModuleTooltip" in js and "showModuleTooltip" in js and "hideModuleTooltip" in js
+    assert "error_detail" in js and "error_hint" in js and "Comment le logiciel arrive ici" in js
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     assert 'data-tab="catalogue"' in html and "panel-catalogue" in html
     assert "tmdb-hover-card" in html and "catalog-table" in html
+    assert 'id="module-tooltip"' in html
 
 
 def test_frontend_js_is_syntactically_valid():

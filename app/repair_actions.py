@@ -30,10 +30,13 @@ class RepairError(RuntimeError):
     pass
 
 
-def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None) -> None:
+def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None,
+            error_detail: str | None = None) -> None:
     for module in ("reparation", "passerelle_panel"):
+        if status == "error" and module == "passerelle_panel":
+            continue
         try:
-            set_module_status(config.state_dir, module, status, activity, progress)
+            set_module_status(config.state_dir, module, status, activity, progress, error_detail=error_detail)
         except Exception:
             pass
 
@@ -578,6 +581,13 @@ def apply_repair_action(config: Config, rating_key: str, gesture: str) -> dict:
             paths += [str(p) for p in tmp.glob("*") if p.is_file()]
         event = _cleanup_failed(config, line, gesture, reason, paths)
         update_repair_line_result(state, rating_key, "failed", reason, {"delme_path": str(event)})
+        detail = (
+            "Film : " + _item_title(line) + "\n"
+            "Geste : " + str(gesture) + "\n"
+            "Raison : " + reason + "\n"
+            "Dossier : " + str(event) + "\n"
+            "L'original est resté intact ; corriger puis relancer le geste depuis la ligne du film."
+        )
         _status(config, "error", "Réparation en échec — " + _item_title(line) + " : " + reason +
-                " (détail dans l'onglet Reprise Plex)")
+                " (détail dans l'onglet Reprise Plex)", error_detail=detail)
         return {"ok": False, "message": reason, "delme_path": str(event)}
