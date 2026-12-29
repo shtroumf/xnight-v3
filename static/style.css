@@ -279,6 +279,16 @@ main { padding: 1.1rem 1.4rem 2rem; max-width: 1480px; margin: 0 auto; }
 .signal-title { color: #d6bcfa; font-size: .82rem; margin-top: .4rem; }
 .repair-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; align-items: center; }
 .repair-actions .btn { padding: .3rem .65rem; font-size: .8rem; }
+
+.action-legend .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: rgba(0,0,0,.18); margin-top: .6rem; }
+.action-legend .legend-table { border-collapse: collapse; width: 100%; font-size: .84rem; }
+.action-legend .legend-table th, .action-legend .legend-table td { text-align: left; padding: .5rem .65rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.action-legend .legend-table thead th { background: #121821; color: var(--accent); position: sticky; top: 0; font-size: .74rem; letter-spacing: .05em; text-transform: uppercase; }
+.action-legend .legend-table tbody tr:last-child td { border-bottom: none; }
+.action-legend .legend-table td:first-child { white-space: nowrap; color: #f2f6fb; }
+.legend-badge { display: inline-block; padding: 0 .45rem; border-radius: 999px; font-size: .74rem; border: 1px solid var(--border); }
+.legend-badge.ameliorable { border-color: var(--accent); color: #9fdcf5; background: rgba(76,201,240,.12); }
+.legend-badge.signale { border-color: #7e5cad; color: #d6bcfa; background: rgba(126,92,173,.16); }
 .result-line { margin-top: .4rem; font-size: .82rem; }
 .result-line.success { color: #b7f7cf; }
 .result-line.failed { color: #ffc2cb; }

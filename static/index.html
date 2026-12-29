@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=6">
+  <link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
   <header class="topbar">
@@ -145,6 +145,82 @@
     </section>
 
     <section id="panel-reprise" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-reprise">
+      <section class="card action-legend">
+        <h2>Légende des boutons — que faire ?</h2>
+        <p class="muted">Chaque bouton d'action modifie un film de ta bibliothèque Plex. Avant tout remplacement, ton fichier d'origine est déplacé dans <code>delme/remplaces/</code> ; en cas d'échec il reste intact et les fichiers temporaires vont dans <code>delme/echecs/</code> avec un <code>explication.txt</code>. Le geste télécharge le flux panel sous verrou unique, le mesure réellement, vérifie la langue française par écoute et la synchronisation (≤ 20 ms) avant de remplacer. Il n'y a pas de dialogue de confirmation : un clic lance le geste.</p>
+        <p class="muted"><strong>Badges des lignes :</strong> <span class="legend-badge ameliorable">améliorable</span> = le panel a quelque chose de concret à apporter (image, son, piste ou sous-titres manquants) ; <span class="legend-badge signale">signalé</span> = simple information, pas forcément un défaut, c'est à toi de juger ; <strong>non traité</strong> = fichier <code>.avi</code> ignoré, aucun bouton.</p>
+        <div class="table-wrap">
+          <table class="legend-table">
+            <thead>
+              <tr><th>Bouton</th><th>Quand il apparaît</th><th>Ce qu'il fait vraiment</th><th>Quand cliquer / remarque</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Inspecter</strong></td>
+                <td>Toujours, en haut à droite.</td>
+                <td>Lit Plex (Movies + Anime) et compare au catalogue du panel. Ne modifie aucun fichier.</td>
+                <td>À cliquer pour (re)faire l'inventaire avant de choisir un geste. Rien ne tourne en fond.</td>
+              </tr>
+              <tr>
+                <td><strong>Améliorer l'image (garder mes pistes)</strong></td>
+                <td>Le panel déclare une image plus haute (4K/FHD) que la tienne.</td>
+                <td>Mesure le flux panel : refuse s'il n'est pas réellement plus résolu <em>et</em> avec un débit ≥ le tien. Remplace la vidéo, conserve ton audio français (rééchantillonné si la cadence diffère, ex. PAL ; sinon piste FR du panel vérifiée par écoute), ajoute la VO du panel si elle est dans une autre langue, resynchronise.</td>
+                <td>À cliquer pour gagner en qualité d'image sans perdre ta VF. Ton fichier doit déjà contenir une piste française (sinon cliquer d'abord « Greffer la piste française »).</td>
+              </tr>
+              <tr>
+                <td><strong>Améliorer le son français</strong></td>
+                <td>Tu as une piste FR de moins de 6 canaux et le panel déclare un flux FR.</td>
+                <td>Remplace ta piste française par celle du panel (ex. stéréo → 5.1), après écoute prouvant qu'elle est française et contrôle de synchronisation. Vidéo, autres pistes et sous-titres conservés.</td>
+                <td>À cliquer pour un meilleur son français. Refusé proprement si la mesure ne confirme pas le gain.</td>
+              </tr>
+              <tr>
+                <td><strong>Greffer la piste française</strong></td>
+                <td>Ton fichier n'a aucune piste française et le panel en déclare une.</td>
+                <td>Ajoute la piste française du panel (prouvée française par écoute) à côté des pistes existantes. Tout le reste est conservé.</td>
+                <td>À cliquer pour obtenir la VF quand ton fichier est en VO ou sous-titré seulement.</td>
+              </tr>
+              <tr>
+                <td><strong>Greffer les sous-titres FR/EN</strong></td>
+                <td>Ton fichier n'a ni sous-titre FR ni EN et le panel en déclare.</td>
+                <td>Ajoute les pistes de sous-titres français et/ou anglais du flux panel. Vidéo et audio intacts ; sous-titres non activés par défaut.</td>
+                <td>À cliquer pour avoir des sous-titres. Sans risque pour l'image et le son.</td>
+              </tr>
+              <tr>
+                <td><strong>Ajouter la version originale</strong></td>
+                <td>Signalé : ton fichier a le français mais aucune autre langue, et le panel a une VO.</td>
+                <td>Ajoute la piste audio originale (langue déclarée par le panel) à côté du français. Aucun autre changement.</td>
+                <td>Optionnel : à cliquer si tu veux pouvoir choisir entre VF et VO dans Plex.</td>
+              </tr>
+              <tr>
+                <td><strong>Assembler les meilleures pistes</strong></td>
+                <td>Toujours proposé sur un film améliorable.</td>
+                <td>Construit un MKV neuf à partir du panel : sa meilleure vidéo + son audio français prouvé par écoute + sa VO si différente + ses sous-titres FR/EN, avec resynchronisation. Remplace ton fichier (sauvegarde dans <code>delme/remplaces/</code>).</td>
+                <td>À privilégier quand plusieurs points sont à corriger d'un coup. Attention : tout vient du panel, tes pistes actuelles ne sont pas reprises.</td>
+              </tr>
+              <tr>
+                <td><strong>Réétiqueter les langues (écoute)</strong></td>
+                <td>Proposé sur les films améliorables et signalés.</td>
+                <td>N'utilise pas le panel : écoute un extrait de 30 s de chaque piste audio de ton fichier, détecte la langue réelle et corrige l'étiquette interne (ex. piste française marquée « anglais »). Ne change ni l'image ni le son.</td>
+                <td>À cliquer quand Plex affiche une mauvaise langue pour une piste. Échoue proprement si tout est déjà correct.</td>
+              </tr>
+              <tr>
+                <td><strong>Préparer les renommages</strong></td>
+                <td>Section « Renommage de la bibliothèque ».</td>
+                <td>Calcule l'aperçu <code>ancien nom → Titre original (année).mkv</code> (à plat dans Movies/ ou Anime/) sans rien déplacer.</td>
+                <td>À cliquer pour voir les propositions avant de valider quoi que ce soit.</td>
+              </tr>
+              <tr>
+                <td><strong>Renommer</strong> / <strong>Tout appliquer</strong></td>
+                <td>Après « Préparer les renommages », sur chaque ligne ou en global.</td>
+                <td>Déplace le fichier vers le nom cible, sans réencodage (contenu intact) ; refuse d'écraser un fichier existant.</td>
+                <td>Fais d'abord un film pilote et vérifie son historique dans Plex après le scan.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">Sous chaque film, la ligne de résultat indique <strong>✓</strong> réussi, <strong>✗</strong> échoué (avec la raison et le dossier <code>delme</code> à consulter) ou <strong>…</strong> en cours.</p>
+      </section>
+
       <section class="card">
         <div class="card-head">
           <div>
@@ -186,6 +262,6 @@
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>
