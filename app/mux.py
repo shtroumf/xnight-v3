@@ -189,7 +189,8 @@ def compute_sync_shifts_from_output(out_probe: dict, selection: dict) -> dict:
 
 
 def graft_remux(output: str | Path, entries: list[dict], title: str,
-                input_offsets: dict[int, float] | None = None) -> None:
+                input_offsets: dict[int, float] | None = None,
+                duration_limit_s: float | None = None) -> None:
     """Assemble des pistes venant de plusieurs fichiers (copie sans reencodage)."""
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -218,7 +219,10 @@ def graft_remux(output: str | Path, entries: list[dict], title: str,
             cmd += [f"-metadata:s:s:{s_count}", "language=" + str(e.get("language") or "und"),
                     f"-disposition:s:{s_count}", "0"]
             s_count += 1
-    cmd += ["-metadata", f"title={title}", str(output)]
+    cmd += ["-metadata", f"title={title}"]
+    if duration_limit_s and float(duration_limit_s) > 0:
+        cmd += ["-t", f"{float(duration_limit_s):.3f}"]
+    cmd += [str(output)]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, encoding="utf-8", errors="replace")
     if proc.returncode != 0 or not output.exists():
         raise MuxError("assemblage impossible (ffmpeg, code " + str(proc.returncode) + ")")
@@ -226,12 +230,13 @@ def graft_remux(output: str | Path, entries: list[dict], title: str,
 
 def graft_remux_synced(output: str | Path, entries: list[dict], title: str,
                        expected_residuals_ms: dict | None = None,
-                       max_passes: int = 2) -> dict:
+                       max_passes: int = 2, duration_limit_s: float | None = None) -> dict:
     """Assemble puis corrige les decalages d'entree (residus attendus, 2 passes au plus)."""
     adjustments: dict[int, float] = {}
     probe: dict = {}
     for attempt in range(max(1, max_passes)):
-        graft_remux(output, entries, title, input_offsets=adjustments)
+        graft_remux(output, entries, title, input_offsets=adjustments,
+                    duration_limit_s=duration_limit_s)
         probe = probe_media(output)
         groups = classify_streams(probe)
         if not groups["video"]:

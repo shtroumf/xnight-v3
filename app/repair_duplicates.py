@@ -166,20 +166,25 @@ def _best_audio(info: dict, language: str) -> dict | None:
                                        a["default"]))
 
 
-def _find_common_audio(info_a: dict, info_b: dict) -> tuple[dict, dict] | None:
+def _common_audio_pairs(info_a: dict, info_b: dict) -> list[tuple[dict, dict]]:
     langs_a = {a["language"] for a in info_a["audio"] if a["language"] != "und"}
     langs_b = {a["language"] for a in info_b["audio"] if a["language"] != "und"}
     common = langs_a & langs_b
     if not common:
-        return None
+        return []
     priority = {"fra": 0, "eng": 1}
-    ordered = sorted(common, key=lambda lang: (priority.get(lang, 5), lang))
-    for lang in ordered:
-        ta = _best_audio(info_a, lang)
-        tb = _best_audio(info_b, lang)
-        if ta and tb:
-            return ta, tb
-    return None
+    pairs = []
+    for lang in sorted(common, key=lambda code: (priority.get(code, 5), code)):
+        tracks_a = sorted([a for a in info_a["audio"] if a["language"] == lang],
+                          key=lambda a: (a["channels"], a["bitrate"]), reverse=True)
+        tracks_b = sorted([a for a in info_b["audio"] if a["language"] == lang],
+                          key=lambda a: (a["channels"], a["bitrate"]), reverse=True)
+        for ta in tracks_a:
+            for tb in tracks_b:
+                pairs.append((ta, tb))
+                if len(pairs) >= 12:
+                    return pairs
+    return pairs
 
 
 def _frame_signature(ffmpeg: str, path: str, at_s: float) -> list | None:
@@ -284,12 +289,13 @@ def analyze_duplicate_pair(source_path: str | Path, target_path: str | Path, tmp
     method = None
     delta_s = 0.0
     sync_detail = None
-    common = _find_common_audio(info_a, info_b)
-    if common is not None:
+    pairs = _common_audio_pairs(info_a, info_b)
+    last_reason = None
+    for idx_pair, (ta, tb) in enumerate(pairs):
         try:
             res = estimate_audio_delay(
-                info_a["path"], common[0]["index"], info_b["path"], common[1]["index"],
-                tmp / "sync", duration_s=min(info_a["duration"], info_b["duration"]),
+                info_a["path"], ta["index"], info_b["path"], tb["index"],
+                tmp / ("sync_" + str(idx_pair)), duration_s=min(info_a["duration"], info_b["duration"]),
                 max_delay_s=15.0, fractions=(0.15, 0.45, 0.75),
             )
         except Exception as exc:
@@ -298,9 +304,10 @@ def analyze_duplicate_pair(source_path: str | Path, target_path: str | Path, tmp
         if res.get("ok") and float(res.get("confidence") or 0) >= 0.20 and float(res.get("spread_s") or 0) <= 0.15:
             method = "audio_sync"
             delta_s = float(res.get("delay_s") or 0.0)
-        elif method is None:
-            reason = str(res.get("reason") or "corrélation audio insuffisante")
-            warnings.append("synchronisation audio non concluante (" + reason + ")")
+            break
+        last_reason = str(res.get("reason") or "corrélation audio insuffisante")
+    if method is None and pairs:
+        warnings.append("synchronisation audio non concluante (" + str(last_reason or "corrélation audio insuffisante") + ")")
     dur_a, dur_b = info_a["duration"], info_b["duration"]
     max_dur = max(dur_a, dur_b, 1.0)
     dur_diff = abs(dur_a - dur_b)
@@ -335,12 +342,19 @@ def analyze_duplicate_pair(source_path: str | Path, target_path: str | Path, tmp
         offset_b = 0.0
     offsets = {"source": offset_a, "target": offset_b}
 
-    import_other = method != "cadence" and dur_diff <= max(1.5, 0.001 * max_dur)
+    dur_tol = max(1.5, 0.001 * max_dur)
     if method == "cadence":
         import_other = False
-    elif not import_other:
-        warnings.append("écart de durée " + str(round(dur_diff, 1)) +
-                        " s : pistes audio/sous-titres de l'autre fichier ignorées")
+    elif method == "audio_sync":
+        import_other = True
+        if dur_diff > dur_tol:
+            warnings.append("écart de durée " + str(round(dur_diff, 1)) +
+                            " s : pistes de l'autre fichier alignées par corrélation, sortie limitée à la durée vidéo")
+    else:
+        import_other = dur_diff <= dur_tol
+        if not import_other:
+            warnings.append("écart de durée " + str(round(dur_diff, 1)) +
+                            " s : pistes audio/sous-titres de l'autre fichier ignorées")
 
     def file_key_for_chosen() -> str:
         return chosen
@@ -432,6 +446,7 @@ def analyze_duplicate_pair(source_path: str | Path, target_path: str | Path, tmp
                   "codec": chosen_info["video_codec"], "bitrate": chosen_info["video_bitrate"],
                   "fps": chosen_info["fps"]},
         "audio": audio_plan, "subtitles": sub_plan, "import_other": import_other,
+        "video_duration": chosen_info["duration"],
         "entries": entries,
         "duration_a": dur_a, "duration_b": dur_b, "fps_a": fps_a, "fps_b": fps_b,
         "sync": {"ok": True, "delay_s": sync_detail.get("delay_s") if sync_detail else None,
@@ -609,7 +624,8 @@ def merge_duplicate_proposal(config: Config, proposal: dict) -> dict:
         expected = _expected_residuals(entries)
         out = tmp / "merged.mkv"
         _status(config, "working", "Assemblage doublons — " + target.stem)
-        graft_remux_synced(out, entries, target.stem, expected_residuals_ms=expected)
+        graft_remux_synced(out, entries, target.stem, expected_residuals_ms=expected,
+                           duration_limit_s=float(plan.get("video_duration") or 0.0) or None)
         _status(config, "working", "Vérification doublons — " + target.stem)
         check = verify_duplicate_output(out, entries, expected)
         if not check.get("ok"):
@@ -664,7 +680,8 @@ def preview_duplicate_merges(config: Config, rating_keys: list[str] | None = Non
             plan = analyze_duplicate_pair(source, target, tmp)
             slim = {k: plan.get(k) for k in ("mergeable", "reason", "method", "chosen", "warnings",
                                               "video", "audio", "subtitles", "delta_s", "import_other",
-                                              "duration_a", "duration_b", "fps_a", "fps_b", "sync")}
+                                              "duration_a", "duration_b", "fps_a", "fps_b", "sync",
+                                              "video_duration")}
             slim.update({"rating_key": prop.get("rating_key"), "old_name": prop.get("old_name"),
                          "new_name": prop.get("new_name"), "library": prop.get("library")})
             results.append(slim)
