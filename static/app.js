@@ -456,14 +456,148 @@
       '<div class="repair-actions">' + buttons.join("") + "</div>" + result + "</div>";
   }
 
+  let repairLines = [];
+  let repairTotalLines = 0;
+  let repairSortKey = "status";
+  let repairSortDir = "asc";
+  const REPAIR_SORT_DEFAULT_DIR = {
+    status: "asc", title: "asc", year: "desc", library: "asc", reason: "asc",
+    resolution: "desc", bitrate: "desc", audio: "desc", channels: "desc",
+    subs: "desc", result: "asc",
+  };
+  const REPAIR_STATUS_RANK = { "améliorable": 0, "signalé": 1, "non traité": 2 };
+
+  function normText(value) {
+    return String(value == null ? "" : value)
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  }
+
+  function lineTitle(ln) { return ln.plex_title || ln.original_title || ""; }
+  function lineYear(ln) { const y = parseInt(ln.year, 10); return isNaN(y) ? 0 : y; }
+  function lineReasons(ln) { return [].concat(ln.cases || [], ln.signals || []); }
+  function lineReasonText(ln) { return lineReasons(ln).map((c) => c.label || "").join(" · "); }
+  function lineResolutionClass(ln) {
+    const w = parseInt(ln.width, 10) || 0;
+    const h = parseInt(ln.height, 10) || 0;
+    if (w >= 3800 || h >= 2000) return 2160;
+    if (w >= 1900 || h >= 1000) return 1080;
+    if (h >= 700 || w >= 1250) return 720;
+    return (w || h) ? 480 : 0;
+  }
+  function lineMaxChannels(ln) {
+    return (ln.audio || []).reduce((m, a) => Math.max(m, parseInt(a.channels, 10) || 0), 0);
+  }
+
+  function readRepairFilters() {
+    const num = (id) => { const v = $(id).value.trim(); return v === "" ? NaN : parseInt(v, 10); };
+    return {
+      name: normText($("repair-filter-name").value.trim()),
+      status: $("repair-filter-status").value,
+      reason: $("repair-filter-reason").value,
+      resolution: $("repair-filter-resolution").value,
+      library: $("repair-filter-library").value,
+      result: $("repair-filter-result").value,
+      yearMin: num("repair-filter-year-min"),
+      yearMax: num("repair-filter-year-max"),
+      audioMin: num("repair-filter-audio-min"),
+      channelsMin: num("repair-filter-channels-min"),
+      subsMin: num("repair-filter-subs-min"),
+    };
+  }
+
+  function lineMatchesFilters(ln, f) {
+    if (f.name && normText(lineTitle(ln) + " " + (ln.original_title || "")).indexOf(f.name) === -1) return false;
+    if (f.status && ln.status !== f.status) return false;
+    if (f.reason && !lineReasons(ln).some((c) => c.key === f.reason)) return false;
+    if (f.resolution !== "" && String(lineResolutionClass(ln)) !== f.resolution) return false;
+    if (f.library && ln.library !== f.library) return false;
+    if (f.result === "none") {
+      if (ln.result_status) return false;
+    } else if (f.result && ln.result_status !== f.result) return false;
+    if (!isNaN(f.yearMin) || !isNaN(f.yearMax)) {
+      const y = lineYear(ln);
+      if (!y) return false;
+      if (!isNaN(f.yearMin) && y < f.yearMin) return false;
+      if (!isNaN(f.yearMax) && y > f.yearMax) return false;
+    }
+    if (!isNaN(f.audioMin) && (ln.audio || []).length < f.audioMin) return false;
+    if (!isNaN(f.channelsMin) && lineMaxChannels(ln) < f.channelsMin) return false;
+    if (!isNaN(f.subsMin) && (ln.subtitles || []).length < f.subsMin) return false;
+    return true;
+  }
+
+  function repairSortValue(ln, key) {
+    switch (key) {
+      case "title": return normText(lineTitle(ln));
+      case "year": return lineYear(ln);
+      case "library": return normText(ln.library || "");
+      case "status": { const r = REPAIR_STATUS_RANK[ln.status]; return r === undefined ? 9 : r; }
+      case "reason": return normText(lineReasonText(ln));
+      case "resolution": return lineResolutionClass(ln);
+      case "bitrate": return parseInt(ln.bitrate_kbps, 10) || 0;
+      case "audio": return (ln.audio || []).length;
+      case "channels": return lineMaxChannels(ln);
+      case "subs": return (ln.subtitles || []).length;
+      case "result": return normText(ln.result_status || "");
+      default: return 0;
+    }
+  }
+
+  function sortRepairLines(list) {
+    const key = repairSortKey;
+    const dir = repairSortDir === "desc" ? -1 : 1;
+    list.sort((a, b) => {
+      const av = repairSortValue(a, key);
+      const bv = repairSortValue(b, key);
+      let c = 0;
+      if (typeof av === "number" && typeof bv === "number") c = av - bv;
+      else c = String(av).localeCompare(String(bv), "fr");
+      if (c !== 0) return c * dir;
+      const at = normText(lineTitle(a));
+      const bt = normText(lineTitle(b));
+      c = at.localeCompare(bt, "fr");
+      if (c !== 0) return c;
+      c = lineYear(b) - lineYear(a);
+      if (c !== 0) return c;
+      return String(a.rating_key).localeCompare(String(b.rating_key));
+    });
+  }
+
+  function updateRepairSortDirLabel() {
+    const btn = $("repair-sort-dir");
+    if (btn) btn.textContent = repairSortDir === "asc" ? "▲ Croissant" : "▼ Décroissant";
+  }
+
+  function renderRepairList() {
+    if (!$("repair-toolbar")) return;
+    if (!repairLines.length) return;
+    const filters = readRepairFilters();
+    const filtered = repairLines.filter((ln) => lineMatchesFilters(ln, filters));
+    sortRepairLines(filtered);
+    $("repair-filter-count").textContent = filtered.length + " / " + repairLines.length + " film(s) affiché(s)";
+    let html = "";
+    if (repairTotalLines > repairLines.length) {
+      html += '<div class="muted">' + repairLines.length + " premières lignes chargées sur " + repairTotalLines + " (limite d'affichage).</div>";
+    }
+    if (!filtered.length) {
+      html += '<div class="empty-block" style="margin-top:.6rem">Aucun film ne correspond aux filtres.</div>';
+    } else {
+      html += '<div class="repair-list">' + filtered.map(lineHtml).join("") + "</div>";
+    }
+    $("repair-lines").innerHTML = html;
+  }
+
   function renderRepair(repair) {
     const run = repair.last_inspection;
     const lines = repair.lines || [];
     const counts = repair.counts || {};
     const summary = $("repair-summary");
     const busy = !!repair.job_running;
+    repairLines = lines;
+    repairTotalLines = repair.total_lines || lines.length;
     $("inspect-btn").disabled = busy;
     $("rename-prepare-btn").disabled = busy;
+    $("repair-toolbar").classList.toggle("hidden", !run || !lines.length);
     if (!run) {
       summary.className = "empty-block";
       summary.textContent = "Aucune inspection pour l'instant. Clique sur « Inspecter » (rien ne tourne en fond).";
@@ -475,15 +609,11 @@
         "améliorables : " + (counts["améliorable"] || 0), "signalés : " + (counts["signalé"] || 0)];
       summary.className = run.status === "failed" ? "empty-block" : "";
       summary.innerHTML = "<strong>" + esc(parts.join(" · ")) + "</strong>" + (run.notes ? '<div class="muted">' + esc(run.notes) + "</div>" : "");
-      const total = repair.total_lines || lines.length;
-      let html = "";
-      if (total > lines.length) html += '<div class="muted">' + lines.length + " premières lignes affichées sur " + total + "</div>";
       if (!lines.length) {
-        html += '<div class="empty-block" style="margin-top:.6rem">Aucun film améliorable ni signalé (ou inspection encore en cours).</div>';
+        $("repair-lines").innerHTML = '<div class="empty-block" style="margin-top:.6rem">Aucun film améliorable ni signalé (ou inspection encore en cours).</div>';
       } else {
-        html += '<div class="repair-list">' + lines.map(lineHtml).join("") + "</div>";
+        renderRepairList();
       }
-      $("repair-lines").innerHTML = html;
     }
     const renames = repair.renames || [];
     const rsum = $("rename-summary");
@@ -596,6 +726,34 @@
     if (!note) { note = document.createElement("div"); note.className = "result-line failed repair-error"; el.prepend(note); }
     note.textContent = "Action impossible : " + err.message;
   }
+
+  ["repair-filter-name", "repair-filter-status", "repair-filter-reason", "repair-filter-resolution",
+    "repair-filter-library", "repair-filter-result", "repair-filter-year-min", "repair-filter-year-max",
+    "repair-filter-audio-min", "repair-filter-channels-min", "repair-filter-subs-min"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", renderRepairList);
+    el.addEventListener("change", renderRepairList);
+  });
+  $("repair-filter-reset").addEventListener("click", () => {
+    ["repair-filter-name", "repair-filter-year-min", "repair-filter-year-max", "repair-filter-audio-min",
+      "repair-filter-channels-min", "repair-filter-subs-min"].forEach((id) => { $(id).value = ""; });
+    ["repair-filter-status", "repair-filter-reason", "repair-filter-resolution", "repair-filter-library",
+      "repair-filter-result"].forEach((id) => { $(id).value = ""; });
+    renderRepairList();
+  });
+  $("repair-sort").addEventListener("change", () => {
+    repairSortKey = $("repair-sort").value;
+    repairSortDir = REPAIR_SORT_DEFAULT_DIR[repairSortKey] || "asc";
+    updateRepairSortDirLabel();
+    renderRepairList();
+  });
+  $("repair-sort-dir").addEventListener("click", () => {
+    repairSortDir = repairSortDir === "asc" ? "desc" : "asc";
+    updateRepairSortDirLabel();
+    renderRepairList();
+  });
+  updateRepairSortDirLabel();
 
   $("inspect-btn").addEventListener("click", async () => {
     try { await postJson("/api/repair/inspect"); $("inspect-btn").disabled = true; setTimeout(refresh, 400); }

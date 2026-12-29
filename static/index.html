@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=7">
+  <link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
   <header class="topbar">
@@ -145,8 +145,9 @@
     </section>
 
     <section id="panel-reprise" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-reprise">
-      <section class="card action-legend">
-        <h2>Légende des boutons — que faire ?</h2>
+      <details class="card action-legend">
+        <summary><span class="legend-title">Légende des boutons — que faire ?</span><span class="legend-hint">cliquer pour afficher / masquer</span></summary>
+        <div class="action-legend-body">
         <p class="muted">Chaque bouton d'action modifie un film de ta bibliothèque Plex. Avant tout remplacement, ton fichier d'origine est déplacé dans <code>delme/remplaces/</code> ; en cas d'échec il reste intact et les fichiers temporaires vont dans <code>delme/echecs/</code> avec un <code>explication.txt</code>. Le geste télécharge le flux panel sous verrou unique, le mesure réellement, vérifie la langue française par écoute et la synchronisation (≤ 20 ms) avant de remplacer. Il n'y a pas de dialogue de confirmation : un clic lance le geste.</p>
         <p class="muted"><strong>Badges des lignes :</strong> <span class="legend-badge ameliorable">améliorable</span> = le panel a quelque chose de concret à apporter (image, son, piste ou sous-titres manquants) ; <span class="legend-badge signale">signalé</span> = simple information, pas forcément un défaut, c'est à toi de juger ; <strong>non traité</strong> = fichier <code>.avi</code> ignoré, aucun bouton.</p>
         <div class="table-wrap">
@@ -219,7 +220,8 @@
           </table>
         </div>
         <p class="muted">Sous chaque film, la ligne de résultat indique <strong>✓</strong> réussi, <strong>✗</strong> échoué (avec la raison et le dossier <code>delme</code> à consulter) ou <strong>…</strong> en cours.</p>
-      </section>
+        </div>
+      </details>
 
       <section class="card">
         <div class="card-head">
@@ -230,6 +232,96 @@
           <button class="btn primary" id="inspect-btn">Inspecter</button>
         </div>
         <div id="repair-summary" class="empty-block">Aucune inspection pour l'instant.</div>
+        <div id="repair-toolbar" class="repair-toolbar hidden">
+          <div class="toolbar-row">
+            <label class="toolbar-field">Nom
+              <input type="search" id="repair-filter-name" placeholder="filtrer par titre…" autocomplete="off">
+            </label>
+            <label class="toolbar-field">Statut
+              <select id="repair-filter-status">
+                <option value="">tous</option>
+                <option value="améliorable">améliorable</option>
+                <option value="signalé">signalé</option>
+                <option value="non_traité">non traité</option>
+              </select>
+            </label>
+            <label class="toolbar-field">Raison
+              <select id="repair-filter-reason">
+                <option value="">toutes</option>
+                <option value="image">Image supérieure</option>
+                <option value="audio_channels">Plus de canaux audio FR</option>
+                <option value="missing_fr_audio">Piste française absente</option>
+                <option value="missing_subs">Sous-titres FR/EN absents</option>
+                <option value="missing_vo">Version originale absente</option>
+                <option value="fr_subs_no_fr_voice">Sous-titres FR sans voix FR</option>
+                <option value="avi">Non traité (.avi)</option>
+              </select>
+            </label>
+            <label class="toolbar-field">Résolution
+              <select id="repair-filter-resolution">
+                <option value="">toutes</option>
+                <option value="2160">4K (2160p)</option>
+                <option value="1080">FHD (1080p)</option>
+                <option value="720">HD (720p)</option>
+                <option value="480">SD</option>
+                <option value="0">inconnue</option>
+              </select>
+            </label>
+            <label class="toolbar-field">Bibliothèque
+              <select id="repair-filter-library">
+                <option value="">toutes</option>
+                <option value="Movies">Movies</option>
+                <option value="Anime">Anime</option>
+              </select>
+            </label>
+            <label class="toolbar-field">Résultat
+              <select id="repair-filter-result">
+                <option value="">tous</option>
+                <option value="none">aucun geste</option>
+                <option value="success">réussi</option>
+                <option value="failed">échoué</option>
+                <option value="running">en cours</option>
+              </select>
+            </label>
+          </div>
+          <div class="toolbar-row">
+            <label class="toolbar-field">Année min
+              <input type="number" id="repair-filter-year-min" min="1900" max="2100" placeholder="ex. 1990">
+            </label>
+            <label class="toolbar-field">Année max
+              <input type="number" id="repair-filter-year-max" min="1900" max="2100" placeholder="ex. 2025">
+            </label>
+            <label class="toolbar-field">Pistes audio ≥
+              <input type="number" id="repair-filter-audio-min" min="0" max="20" placeholder="min">
+            </label>
+            <label class="toolbar-field">Canaux audio ≥
+              <input type="number" id="repair-filter-channels-min" min="0" max="16" placeholder="ex. 6">
+            </label>
+            <label class="toolbar-field">Sous-titres ≥
+              <input type="number" id="repair-filter-subs-min" min="0" max="20" placeholder="min">
+            </label>
+            <button class="btn" id="repair-filter-reset" type="button">Réinitialiser</button>
+          </div>
+          <div class="toolbar-row toolbar-sort">
+            <label class="toolbar-field">Trier par
+              <select id="repair-sort">
+                <option value="status">Statut (améliorable d'abord)</option>
+                <option value="title">Titre</option>
+                <option value="year">Année</option>
+                <option value="library">Bibliothèque</option>
+                <option value="reason">Raison (libellé)</option>
+                <option value="resolution">Résolution</option>
+                <option value="bitrate">Débit vidéo</option>
+                <option value="audio">Nombre de pistes audio</option>
+                <option value="channels">Canaux audio (max)</option>
+                <option value="subs">Nombre de sous-titres</option>
+                <option value="result">Résultat</option>
+              </select>
+            </label>
+            <button class="btn" id="repair-sort-dir" type="button" title="Inverser le sens du tri">▲ Croissant</button>
+            <span class="muted" id="repair-filter-count"></span>
+          </div>
+        </div>
         <div id="repair-lines"></div>
       </section>
 
@@ -262,6 +354,6 @@
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>

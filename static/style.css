@@ -280,7 +280,24 @@ main { padding: 1.1rem 1.4rem 2rem; max-width: 1480px; margin: 0 auto; }
 .repair-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; align-items: center; }
 .repair-actions .btn { padding: .3rem .65rem; font-size: .8rem; }
 
+.action-legend > summary { cursor: pointer; display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap; list-style: none; }
+.action-legend > summary::-webkit-details-marker { display: none; }
+.action-legend > summary::before { content: "▸"; color: var(--accent); font-size: .9rem; }
+.action-legend[open] > summary::before { content: "▾"; }
+.action-legend .legend-title { font-size: 1.05rem; font-weight: 650; }
+.action-legend .legend-hint { color: var(--muted); font-size: .8rem; }
+.action-legend-body { margin-top: .75rem; }
 .action-legend .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: rgba(0,0,0,.18); margin-top: .6rem; }
+
+.repair-toolbar { display: flex; flex-direction: column; gap: .5rem; margin: .8rem 0 .2rem; padding: .7rem .8rem; border: 1px solid var(--border); border-radius: 10px; background: rgba(0,0,0,.15); }
+.toolbar-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem .8rem; }
+.toolbar-field { display: flex; flex-direction: column; gap: .2rem; font-size: .74rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.toolbar-field input, .toolbar-field select { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: .28rem .45rem; font: inherit; font-size: .82rem; text-transform: none; letter-spacing: 0; min-width: 7rem; }
+.toolbar-field input[type="number"] { width: 6.5rem; min-width: 0; }
+.toolbar-field input[type="search"] { width: 14rem; }
+.toolbar-sort { align-items: center; }
+.toolbar-sort .toolbar-field { flex-direction: row; align-items: center; gap: .4rem; }
+.toolbar-sort .toolbar-field select { min-width: 15rem; }
 .action-legend .legend-table { border-collapse: collapse; width: 100%; font-size: .84rem; }
 .action-legend .legend-table th, .action-legend .legend-table td { text-align: left; padding: .5rem .65rem; border-bottom: 1px solid var(--border); vertical-align: top; }
 .action-legend .legend-table thead th { background: #121821; color: var(--accent); position: sticky; top: 0; font-size: .74rem; letter-spacing: .05em; text-transform: uppercase; }
