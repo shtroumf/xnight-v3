@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=13">
+  <link rel="stylesheet" href="/static/style.css?v=14">
 </head>
 <body>
   <header class="topbar">
@@ -27,6 +27,7 @@
     <button class="tab active" id="tab-acquisition" role="tab" aria-selected="true" aria-controls="panel-acquisition" data-tab="acquisition">Acquisition</button>
     <button class="tab" id="tab-reprise" role="tab" aria-selected="false" aria-controls="panel-reprise" data-tab="reprise">Reprise Plex</button>
     <button class="tab" id="tab-catalogue" role="tab" aria-selected="false" aria-controls="panel-catalogue" data-tab="catalogue">Catalogue</button>
+    <button class="tab" id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs">Logs</button>
   </nav>
 
   <main>
@@ -152,6 +153,30 @@
           <button type="button" data-action="force" role="menuitem">Forcer le téléchargement</button>
         </div>
         <p class="muted">Attention : ouvrir un flux prend la ligne du panel avec le même compte que la nuit. Un second flux simultané peut faire bannir le compte — ne pas prévisualiser pendant qu'un travail tourne.</p>
+      </section>
+    </section>
+
+    <section id="panel-logs" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-logs">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>Journal détaillé (logs)</h2>
+            <p class="muted" id="logs-meta">Chargement du journal…</p>
+          </div>
+          <div class="logs-controls">
+            <label class="toolbar-field">Dernières lignes
+              <select id="logs-lines">
+                <option value="200">200</option>
+                <option value="500" selected>500</option>
+                <option value="1000">1000</option>
+                <option value="2000">2000</option>
+              </select>
+            </label>
+            <button class="btn" id="logs-refresh-btn" type="button">Rafraîchir</button>
+          </div>
+        </div>
+        <p class="muted">Les événements les plus récents sont en haut, les plus vieux en bas. Mise à jour automatique toutes les 3 s quand cet onglet est actif et visible ; le journal est conservé dans <code>STATE_DIR/logs/xnight.log</code> avec rotation (5 × 5 Mo).</p>
+        <div id="logs-list" class="log-list" aria-live="polite"></div>
       </section>
     </section>
 
@@ -413,6 +438,6 @@
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=13"></script>
+  <script src="/static/app.js?v=14"></script>
 </body>
 </html>

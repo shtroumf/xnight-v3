@@ -32,6 +32,9 @@ class RepairError(RuntimeError):
     pass
 
 
+log = logging.getLogger(__name__)
+
+
 def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None,
             error_detail: str | None = None) -> None:
     for module in ("reparation", "passerelle_panel"):
@@ -845,11 +848,13 @@ def apply_repair_action(config: Config, rating_key: str, gesture: str) -> dict:
     tmp = Path(config.work_dir) / "repair" / str(rating_key)
     update_repair_line_result(state, rating_key, "running", "En cours…")
     _status(config, "working", "Réparation — " + _item_title(line))
+    log.info("réparation : %s — geste %s — début", _item_title(line), gesture)
     try:
         res = fn(config, line, gesture, ctx)
         message = str(res.get("message") or "Réparation effectuée.")
         _status(config, "idle")
         update_repair_line_result(state, rating_key, "success", message, res)
+        log.info("réparation : %s — geste %s — réussie : %s", _item_title(line), gesture, message)
         for p in ctx["paths"]:
             try:
                 Path(p).unlink(missing_ok=True)
@@ -873,4 +878,6 @@ def apply_repair_action(config: Config, rating_key: str, gesture: str) -> dict:
         )
         _status(config, "error", "Réparation en échec — " + _item_title(line) + " : " + reason +
                 " (détail dans l'onglet Reprise Plex)", error_detail=detail)
+        log.warning("réparation : %s — geste %s — échec : %s (dossier %s)",
+                    _item_title(line), gesture, reason, event)
         return {"ok": False, "message": reason, "delme_path": str(event)}

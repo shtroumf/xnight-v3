@@ -1,6 +1,7 @@
 """Fusion de doublons Plex (collisions de renommage) : meilleure video + pistes audio/sous-titres combines."""
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -31,6 +32,9 @@ _LANG_LABELS = {"fra": "Français", "eng": "English", "spa": "Español", "deu": 
 
 class DuplicateError(RuntimeError):
     pass
+
+
+log = logging.getLogger(__name__)
 
 
 def _status(config: Config, status: str, activity: str | None = None, progress: float | None = None) -> None:
@@ -621,10 +625,16 @@ def merge_duplicate_proposal(config: Config, proposal: dict) -> dict:
         if not target.exists():
             raise DuplicateError("fichier cible introuvable : " + target.name)
         _status(config, "working", "Fusion doublons — " + target.stem)
+        log.info("fusion doublons : %s + %s — analyse", source.name, target.name)
         tmp.mkdir(parents=True, exist_ok=True)
         plan = analyze_duplicate_pair(source, target, tmp / "analyse")
         if not plan.get("mergeable"):
             raise DuplicateError(str(plan.get("reason") or "fusion impossible"))
+        log.info("fusion doublons : %s + %s — méthode %s, vidéo %s (%sx%s), %s audio, %s sous-titres%s",
+                 source.name, target.name, plan.get("method"), plan.get("chosen"),
+                 (plan.get("video") or {}).get("width"), (plan.get("video") or {}).get("height"),
+                 len(plan.get("audio") or []), len(plan.get("subtitles") or []),
+                 (" — " + " ; ".join(plan.get("warnings") or [])) if plan.get("warnings") else "")
         entries = plan["entries"]
         expected = _expected_residuals(entries)
         out = tmp / "merged.mkv"
@@ -639,6 +649,7 @@ def merge_duplicate_proposal(config: Config, proposal: dict) -> dict:
         msg = _summary_message(plan, target, backup)
         _resolve_proposals(config, proposal, source, target, msg)
         _status(config, "idle")
+        log.info("fusion doublons : %s — réussie : %s", target.name, msg)
         return {"ok": True, "message": msg, "backup": str(backup), "plan": {
             "method": plan["method"], "chosen": plan["chosen"], "warnings": plan["warnings"],
             "video": plan["video"], "audio": plan["audio"], "subtitles": plan["subtitles"],
@@ -652,6 +663,7 @@ def merge_duplicate_proposal(config: Config, proposal: dict) -> dict:
         except Exception:
             pass
         _status(config, "idle")
+        log.warning("fusion doublons : %s — échec : %s", target.name, reason)
         return {"ok": False, "message": reason}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

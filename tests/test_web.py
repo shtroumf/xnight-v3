@@ -178,6 +178,24 @@ def test_repair_queue_endpoints(tmp_path):
     assert prev.status_code == 200 and prev.json()["count"] == 0
 
 
+def test_logs_endpoint_returns_newest_first_and_redacts(tmp_path):
+    client = make_client(tmp_path)
+    log_path = tmp_path / "state" / "logs" / "xnight.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text(
+        "2026-12-29 10:00:00,000 INFO xnight.test — ancien événement\n"
+        "2026-12-29 10:00:01,000 WARNING xnight.test — fuite plex-secret-abcdef\n",
+        encoding="utf-8",
+    )
+    res = client.get("/api/logs?lines=50")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["exists"] is True and data["returned"] == 2
+    assert "WARNING" in data["lines"][0] and "***" in data["lines"][0]
+    assert "plex-secret-abcdef" not in res.text
+    assert data["lines"][1].endswith("ancien événement")
+
+
 def test_catalogue_projection_endpoint_groups_films(tmp_path: Path):
     from app.catalog_store import save_catalog_snapshot
     client = make_client(tmp_path)

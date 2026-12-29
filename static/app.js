@@ -28,7 +28,9 @@
   }
 
   // --- Onglets ---
+  let activeTab = "acquisition";
   function selectTab(name) {
+    activeTab = name;
     document.querySelectorAll(".tab").forEach((btn) => {
       const active = btn.dataset.tab === name;
       btn.classList.toggle("active", active);
@@ -37,11 +39,15 @@
     $("panel-acquisition").classList.toggle("hidden", name !== "acquisition");
     $("panel-reprise").classList.toggle("hidden", name !== "reprise");
     $("panel-catalogue").classList.toggle("hidden", name !== "catalogue");
+    $("panel-logs").classList.toggle("hidden", name !== "logs");
     hideModuleTooltip();
     if (name === "catalogue") {
       loadCatalogue();
     } else {
       $("catalog-menu").classList.add("hidden");
+    }
+    if (name === "logs") {
+      loadLogs();
     }
   }
   document.querySelectorAll(".tab").forEach((btn) => {
@@ -797,6 +803,51 @@
     $("live-text").textContent = text;
   }
 
+  let logsBusy = false;
+  let logsLastKey = "";
+
+  async function loadLogs() {
+    if (logsBusy) return;
+    logsBusy = true;
+    try {
+      const limit = Number($("logs-lines").value) || 500;
+      const res = await fetch("/api/logs?lines=" + limit, { cache: "no-store" });
+      let data = {};
+      try { data = await res.json(); } catch (e) { data = {}; }
+      if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+      const lines = data.lines || [];
+      const metaTxt = data.exists
+        ? (data.returned + " ligne(s) — " + data.path + " (" + Math.round((data.size || 0) / 1024) +
+           " Ko) — mis à jour à " + fmtTime(data.updated_at))
+        : ("Aucun fichier de journal pour l'instant (" + data.path + ")");
+      $("logs-meta").textContent = metaTxt;
+      const key = lines.join("\n");
+      if (key === logsLastKey) return;
+      logsLastKey = key;
+      const el = $("logs-list");
+      if (!lines.length) {
+        el.innerHTML = '<div class="empty-block" style="margin:.5rem">Journal vide pour l\'instant.</div>';
+        return;
+      }
+      const oldTop = el.scrollTop;
+      const oldHeight = el.scrollHeight;
+      el.innerHTML = lines.map((line) => {
+        const m = /^\S+\s+\S+\s+(DEBUG|INFO|WARNING|ERROR|CRITICAL)\b/.exec(line);
+        const lvl = m ? m[1].toLowerCase() : "info";
+        return '<div class="log-line log-' + lvl + '">' + esc(line) + "</div>";
+      }).join("");
+      const delta = el.scrollHeight - oldHeight;
+      if (oldTop > 0 && delta > 0) el.scrollTop = oldTop + delta;
+    } catch (err) {
+      $("logs-meta").textContent = "Journal indisponible : " + err.message;
+    } finally {
+      logsBusy = false;
+    }
+  }
+
+  $("logs-lines").addEventListener("change", () => { logsLastKey = ""; loadLogs(); });
+  $("logs-refresh-btn").addEventListener("click", () => { logsLastKey = ""; loadLogs(); });
+
   async function refresh() {
     if (inflight || !isActive()) return;
     inflight = true;
@@ -807,6 +858,7 @@
       consecutiveErrors = 0;
       renderState(state);
       setLiveMode("live", "En direct — rafraîchi à " + fmtTime(state.now));
+      if (activeTab === "logs") loadLogs();
     } catch (err) {
       consecutiveErrors += 1;
       setLiveMode("error", "Serveur injoignable (" + consecutiveErrors + ")");

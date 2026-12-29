@@ -99,6 +99,7 @@ def build_plan(config, now_local: datetime | None = None, client: PanelClient | 
     notes: list[str] = []
     status = "empty"
     reviewed = 0
+    log.info("plan du dimanche : début pour la semaine du %s", week_start.isoformat())
     try:
         _status(state, "catalogue", "working", "Catalogue du panel (dimanche)")
         with gateway.lock("catalogue panel"):
@@ -234,5 +235,7 @@ def build_plan(config, now_local: datetime | None = None, client: PanelClient | 
             _status(state, mod, "idle")
     save_plan(state, week_start, plan, spares, started_at, utc_now(), status,
               "; ".join(notes[-20:]) if notes else None)
+    log.info("plan du dimanche : terminé — statut %s, %s film(s), %s suppléante(s), notes : %s",
+             status, len(plan), len(spares), " ; ".join(notes[-20:]) if notes else "aucune")
     return {"week_start": week_start.isoformat(), "status": status,
             "plan": plan, "spares": spares, "notes": notes, "reviewed": reviewed}

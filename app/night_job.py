@@ -58,6 +58,8 @@ def _reset_modules(state_dir) -> None:
 
 def _finish_failure(config: Config, entry: dict, night_date: str, work: dict, failure: NightFailure) -> dict:
     state = config.state_dir
+    log.warning("nuit %s — %s — échec à l'étape %s : %s", night_date,
+                str(entry.get("title") or "?"), failure.step, failure.reason)
     sid = str(entry.get("stream_id"))
     ext = work.get("ext") or "mp4"
     dl_dir = Path(config.work_dir) / "downloads"
@@ -136,6 +138,7 @@ def run_night_job(config: Config, night_date: str, entry: dict | None = None,
         steps[step] = utc_now()
         work["step"] = step
         update_night_run(state_dir, night_date, step=step, work=work)
+        log.info("nuit %s — %s : étape %s terminée", night_date, title, step)
 
     english_title = entry.get("english_title")
     if (str(entry.get("original_language") or "").strip().lower() not in ("en", "fr")
@@ -283,6 +286,7 @@ def run_night_job(config: Config, night_date: str, entry: dict | None = None,
         if "publish" not in steps:
             _status(state_dir, "publication", "working", "Publication — " + title)
             fname = publish_filename(release_title, entry.get("title"), entry.get("year"))
+            log.info("nuit %s — publication de %s vers %s/%s", night_date, title, dest_dir, fname)
             try:
                 dest = publish_atomic(merged, dest_dir, fname)
             except Exception as exc:

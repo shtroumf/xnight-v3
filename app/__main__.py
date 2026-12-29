@@ -15,7 +15,7 @@ def main() -> None:
     config = Config.from_env()
     for directory in (config.state_dir, config.work_dir):
         directory.mkdir(parents=True, exist_ok=True)
-    setup_logging(config.secret_values())
+    setup_logging(config.secret_values(), log_file=config.state_dir / "logs" / "xnight.log")
     log = logging.getLogger("xnight")
     log.info(
         "Démarrage xnight-v3 — interface http://0.0.0.0:%s (réseau local, sans mot de passe)",
@@ -32,7 +32,8 @@ def main() -> None:
     queue_worker = RepairQueueWorker(config, job_lock=app.state.job_lock)
     queue_worker.start()
     try:
-        uvicorn.run(app, host="0.0.0.0", port=config.web_port, log_level="info", access_log=False)
+        uvicorn.run(app, host="0.0.0.0", port=config.web_port, log_level="info", access_log=False,
+                    log_config=None)
     finally:
         queue_worker.stop()
         orchestrator.stop()

@@ -73,5 +73,9 @@ def run_forced_download(config: Config, stream_id: str, tmdb: TmdbClient | None 
     tz = ZoneInfo(config.tz)
     stamp = datetime.now(tz).strftime("%Y%m%d-%H%M%S")
     night_date = "force-" + stamp + "-" + str(stream_id)
+    log.info("forçage : flux #%s (%s) — %s — début", stream_id, entry.get("title"), entry.get("year"))
     run = run_night_job(config, night_date, entry, None, force_language=True)
-    return {"ok": bool(run and run.get("status") == "success"), "run": run}
+    ok = bool(run and run.get("status") == "success")
+    log.info("forçage : flux #%s — %s — statut %s", stream_id, entry.get("title"),
+             run.get("status") if run else "?")
+    return {"ok": ok, "run": run}

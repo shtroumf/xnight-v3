@@ -44,6 +44,7 @@ def _section_root(config: Config, library: str) -> Path:
 
 def build_rename_proposals(config: Config, max_workers: int = 6) -> dict:
     state = config.state_dir
+    log.info("renommage : préparation des propositions — début")
     _status(config, "working", "Préparation des renommages — lecture de Plex")
     try:
         plex = PlexLibraryClient(config.plex_url, config.plex_token)
@@ -113,8 +114,11 @@ def build_rename_proposals(config: Config, max_workers: int = 6) -> dict:
                 _status(config, "working", "Renommages proposés — " + str(idx) + "/" + str(total), idx / max(1, total))
         replace_rename_proposals(state, proposals)
         _status(config, "idle")
+        log.info("renommage : %s proposition(s) calculée(s) sur %s films Plex (%s ignoré(s))",
+                 len(proposals), total, skipped)
         return {"ok": True, "proposals": len(proposals), "total": total, "skipped": skipped}
     except Exception as exc:
+        log.warning("renommage : préparation en échec (%s)", type(exc).__name__)
         detail = ("Préparation des renommages impossible (" + type(exc).__name__ +
                   (": " + redact(str(exc), config.secret_values())[:300] if str(exc) else "") + ").\n"
                   "Vérifier l'accès à Plex, la clé TMDB et les chemins des bibliothèques.")
@@ -144,9 +148,11 @@ def apply_rename(config: Config, rating_key: str) -> dict:
         except OSError:
             shutil.move(str(old), str(new))
         update_rename_proposal(state, rating_key, "applied", "renommé", new_path=str(new), old_path=str(old))
+        log.info("renommage : %s -> %s", old.name, new.name)
         return {"ok": True, "message": "renommé : " + new.name}
     except Exception as exc:
         update_rename_proposal(state, rating_key, "failed", "échec du déplacement (" + type(exc).__name__ + ")")
+        log.warning("renommage : échec %s -> %s (%s)", old.name, new.name, type(exc).__name__)
         return {"ok": False, "message": "échec du déplacement"}
 
 
@@ -159,6 +165,7 @@ def apply_renames(config: Config, rating_keys: list[str]) -> dict:
     ok = 0
     failed = 0
     total = len(keys)
+    log.info("renommage : lot de %s film(s) — début", total)
     _status(config, "working", "Application des renommages…", 0.0 if total else None)
     try:
         for idx, key in enumerate(keys, 1):
@@ -171,6 +178,7 @@ def apply_renames(config: Config, rating_keys: list[str]) -> dict:
                 failed += 1
     finally:
         _status(config, "idle")
+    log.info("renommage : lot terminé — %s renommé(s), %s échec(s)", ok, failed)
     return {"ok": True, "applied": ok, "failed": failed}
 
 

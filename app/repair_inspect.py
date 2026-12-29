@@ -136,6 +136,7 @@ def run_inspection(config: Config, max_items: int | None = None, max_workers: in
     run_id = start_repair_run(state)
     lines_count = 0
     total = 0
+    log.info("inspection Plex : début")
     try:
         with connect(state) as conn:
             cat_count = conn.execute("SELECT COUNT(*) AS n FROM catalog_streams").fetchone()["n"]
@@ -213,8 +214,12 @@ def run_inspection(config: Config, max_items: int | None = None, max_workers: in
         notes = "Non trouves au panel : " + str(unmatched) + " ; métadonnées Plex indisponibles : " + str(skipped)
         finish_repair_run(state, run_id, "success", notes, total, len(matched), lines_count)
         _status(config, "idle")
+        log.info("inspection Plex : terminée — %s films Plex, %s trouvés au panel, %s lignes (%s)",
+                 total, len(matched), lines_count, notes)
         return {"ok": True, "total": total, "matched": len(matched), "lines": lines_count, "notes": notes}
     except Exception as exc:
+        log.warning("inspection Plex : échec (%s : %s)", type(exc).__name__,
+                    redact(str(exc), config.secret_values())[:300])
         finish_repair_run(state, run_id, "failed", "Inspection impossible (" + type(exc).__name__ + ").", 0, 0, lines_count)
         _status(config, "error", "Inspection en échec",
                 error_detail="Inspection Plex impossible (" + type(exc).__name__ + " : " +

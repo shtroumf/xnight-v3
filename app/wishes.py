@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from .db import connect, utc_now
+
+log = logging.getLogger(__name__)
 
 
 def _row(row) -> dict:
@@ -55,6 +58,7 @@ def add_wish(state_dir, movie: dict) -> dict:
         )
         conn.commit()
         wish_id = int(cur.lastrowid)
+    log.info("souhait ajouté : %s (%s) — TMDB %s", movie.get("title"), year, tmdb_id)
     return {"ok": True, "wish": get_wish(state_dir, wish_id)}
 
 
@@ -77,6 +81,7 @@ def cancel_wish(state_dir, wish_id: int) -> dict:
     if wish["status"] != "active":
         return {"ok": False, "error": "seul un souhait actif peut être annulé (statut actuel : " + wish["status"] + ")"}
     update_wish(state_dir, wish_id, status="cancelled", last_reason="Annulé par l'utilisateur le " + utc_now()[:10])
+    log.info("souhait annulé : %s (%s)", wish.get("title"), wish.get("year"))
     return {"ok": True}
 
 

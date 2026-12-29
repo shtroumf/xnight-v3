@@ -30,7 +30,8 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | `web.create_app` | Serveur FastAPI : `/`, `/static/*`, `/api/state`, `/healthz` | `app/web.py` |
 | `app/__main__.py` | Démarrage du conteneur (`python -m app`) ; crée les dossiers, configure les logs masqués, lance uvicorn | `app/__main__.py` |
 | `orchestrator` | Squelette du chef d'orchestre (étapes 2/3/5) | `app/orchestrator.py` |
-| `static/` | Interface HTML/CSS/JS sans compilation ; deux onglets, schéma vivant, polling | `static/index.html`, `static/app.js`, `static/style.css` |
+| `logging_setup` / `logs_view` | Logs détaillés dans `STATE_DIR/logs/xnight.log` (rotation 5 × 5 Mo, secrets masqués) + stdout ; lecture des dernières lignes, plus récentes en premier | `app/logging_setup.py`, `app/logs_view.py` |
+| `static/` | Interface HTML/CSS/JS sans compilation ; onglets Acquisition, Reprise Plex, Catalogue, Logs ; schéma vivant, polling | `static/index.html`, `static/app.js`, `static/style.css` |
 | `panel_client` | Client Xtream Codes : compte (connexions actives), catégories, flux, URL privée | `app/panel_client.py` |
 | `catalog_parse` / `catalog_store` / `catalog_query` | Analyse des noms, snapshot SQLite transactionnel, films FR candidats groupés avec déclinaisons | `app/catalog_*.py` |
 | `tmdb` / `plex` | Recherche TMDB (cache, 8 fils, correspondance titre+année) et présence Plex (titre+année) | `app/tmdb.py`, `app/plex.py` |
@@ -50,6 +51,7 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | Processus | `python -m app` (uvicorn/FastAPI) ; le chef d'orchestre sera un thread/processus du même conteneur (étapes 2–5) |
 | Port | conteneur `8080/tcp` → hôte `8080` : `http://192.168.0.2:8080`, HTTP, **pas de SSL**, pas de mot de passe, réseau local uniquement |
 | API Docker Unraid | `http://192.168.0.2:2375` (utilisée par `scripts/unraid_deploy.py` ; exec refusé par le proxy : 403) |
+| Journal applicatif | `STATE_DIR/logs/xnight.log` (hôte `/mnt/cache/Dockers/appdata/xnight-v3/logs/xnight.log`, rotation 5 × 5 Mo, secrets masqués) ; lu par `GET /api/logs?lines=500` (200 à 2000 lignes, plus récentes en haut) |
 | Template Dynamix | clé USB `/boot/config/plugins/dockerMan/templates-user/my-xnight-v3.xml` (installé) |
 | Volume état | `STATE_DIR` (conteneur `/data`) ← `/mnt/cache/Dockers/appdata/xnight-v3` |
 | Volume travail | `WORK_DIR` (conteneur `/work`) ← dossier distinct configuré par l'utilisateur |
@@ -66,6 +68,8 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | `meta` | `schema_version` et métadonnées simples |
 | `modules` | État vivant des 16 modules : `status` ∈ `idle`, `working`, `waiting`, `error`, `activity`, `progress` (0–1), `error_detail` (raison, étape, dossier delme d'un échec ; effacé au retour à `idle`), `updated_at` (UTC) |
 | `ip_events` | Changements d'IPv4 publique : `old_ip`, `new_ip`, `detected_at`, `acknowledged_at` |
+
+Endpoints logs : `GET /api/logs?lines=500` (lignes des plus récentes aux plus anciennes, remasquées par `config.redact`). Onglet Logs : polling toutes les 3 s quand l'onglet est actif et visible (`refresh()`), sélecteur 200/500/1000/2000 lignes, bouton « Rafraîchir », coloration `WARNING`/`ERROR`/`CRITICAL`.
 
 Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`, migrée avec `original_language` en v3), `plan_rejects`. Étape 3 (schéma v3) : `night_runs` (une ligne par date : statut `in_progress`/`success`/`failed`/`already_present`/`empty`, étape, raison, chemins publié/delme, `work_json` pour la reprise). Étape 4 (schéma v4) : `plex_item_cache` (métadonnées détaillées Plex par ratingKey + updatedAt), `repair_runs`, `repair_lines` (une ligne par film améliorable ou signalé, cases/signaux/panel_match JSON, résultat du geste), `rename_proposals` (aperçu ancien → nouveau, statut). Étape 5 (schéma v5) : `wishes` (souhaits TMDB, statut actif/planifié/déjà dans Plex/annulé, raison datée) ; les forçages réutilisent `night_runs` avec une clé `force-…` ; `ip_events` (déjà en v1) + `meta.public_ip` / `ip_daily_date`. Endpoints : `GET /api/wishes/search`, `POST /api/wishes`, `POST /api/wishes/cancel`, `GET /api/catalog/search`, `GET /api/panel/status`, `POST /api/force`, `POST /api/ip/ack`. Ordonnanceur : vérification IP quotidienne à `IP_CHECK_TIME` et avant plan/nuit. Schéma v6 : colonne `modules.error_detail` (migration `ALTER TABLE` automatique). Schéma v7 : table `repair_queue` (file d'attente FIFO des gestes de reprise, statuts `pending`/`running`/`success`/`failed`, `delme_path`) ; worker `app/repair_queue.py` lancé dans `__main__.py`, endpoints `POST /api/repair/queue/add`, `POST /api/repair/queue/remove`, `GET /api/repair/queue`.
 

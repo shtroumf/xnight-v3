@@ -57,18 +57,21 @@ class RepairQueueWorker:
             item = claim_next_repair_queue_item(self.config.state_dir)
             if not item:
                 return False
+            log.info("file réparations : action #%s — %s (%s) — %s — début",
+                     item.get("id"), item.get("title"), item.get("year"), item.get("gesture"))
             try:
                 res = self._apply(self.config, item["rating_key"], item["gesture"])
             except Exception as exc:
                 log.exception("action de reparation %s en echec", item.get("id"))
                 res = {"ok": False, "message": "erreur interne (" + type(exc).__name__ + ")"}
             ok = bool(res.get("ok"))
+            message = str(res.get("message") or ("Réparation effectuée." if ok else "Échec"))
             finish_repair_queue_item(
                 self.config.state_dir, item["id"],
-                "success" if ok else "failed",
-                str(res.get("message") or ("Réparation effectuée." if ok else "Échec")),
-                res.get("delme_path"),
+                "success" if ok else "failed", message, res.get("delme_path"),
             )
+            log.info("file réparations : action #%s — %s — %s",
+                     item.get("id"), "réussie" if ok else "échec", message)
             return True
         finally:
             if lock is not None:

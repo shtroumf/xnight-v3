@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -34,6 +35,7 @@ from .db import (
 from .force_job import run_forced_download
 from .gateway import PanelGateway
 from .ip_watch import ack_ip_alert, list_ip_events
+from .logs_view import log_file_path, tail_log
 from .night_store import list_recent_forced, list_recent_nights
 from .panel_client import PanelClient
 from .plan_store import get_plan, replace_with_spare
@@ -109,12 +111,16 @@ def create_app(config: Config) -> FastAPI:
     def _start_job(fn, *args, **kwargs) -> bool:
         if not job_lock.acquire(blocking=False):
             return False
+        job_name = getattr(fn, "__name__", str(fn))
         def _run():
+            started = time.monotonic()
+            log.info("tâche lancée : %s", job_name)
             try:
                 fn(*args, **kwargs)
             except Exception:
-                log.exception("tache de reprise en echec")
+                log.exception("tâche %s en échec", job_name)
             finally:
+                log.info("tâche %s terminée en %.1f s", job_name, time.monotonic() - started)
                 job_lock.release()
         threading.Thread(target=_run, daemon=True, name="xnight-repair-job").start()
         return True
@@ -186,6 +192,15 @@ def create_app(config: Config) -> FastAPI:
     def api_state() -> JSONResponse:
         return JSONResponse(_state_payload(), headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/logs")
+    def api_logs(lines: int = 500) -> JSONResponse:
+        limit = max(50, min(int(lines or 500), 2000))
+        payload = tail_log(log_file_path(config.state_dir), max_lines=limit)
+        secrets = config.secret_values()
+        payload["lines"] = [redact(line, secrets) for line in payload["lines"]]
+        payload["updated_at"] = utc_now()
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
     def _night_started(day_date: str) -> bool:
         tz = ZoneInfo(config.tz)
         hh, mm = (int(x) for x in config.night_time.split(":"))
@@ -241,6 +256,8 @@ def create_app(config: Config) -> FastAPI:
             line.get("plex_title") or line.get("original_title"),
             line.get("year"), line.get("library"),
         )
+        log.info("file réparations : ajout #%s — %s (%s) — %s", item_id,
+                 line.get("plex_title") or line.get("original_title"), line.get("year"), req.gesture)
         return JSONResponse({"ok": True, "queued": {"id": item_id, "rating_key": req.rating_key,
                                                     "gesture": req.gesture}}, status_code=202)
 
@@ -258,6 +275,7 @@ def create_app(config: Config) -> FastAPI:
         if not ok:
             code = 404 if "introuvable" in message else 409
             return JSONResponse({"ok": False, "error": message}, status_code=code)
+        log.info("file réparations : action #%s retirée", req.id)
         return JSONResponse({"ok": True, "message": message,
                              "queue": get_repair_queue(config.state_dir)},
                             headers={"Cache-Control": "no-store"})
