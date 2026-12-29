@@ -2,7 +2,7 @@ from pathlib import Path
 
 from app.config import Config
 from app.db import init_db
-from app.repair_rename import apply_rename, choose_original_title, is_latin
+from app.repair_rename import apply_rename, apply_renames, choose_original_title, is_latin
 from app.repair_store import get_rename_proposals, replace_rename_proposals
 
 
@@ -42,3 +42,28 @@ def test_apply_rename_moves_file_and_refuses_collision(tmp_path):
     res2 = apply_rename(cfg, "2")
     assert res2["ok"] is False and old2.exists()
     assert get_rename_proposals(cfg.state_dir)[0]["status"] == "failed"
+
+
+def test_apply_renames_batch_only_selected(tmp_path):
+    cfg = make_cfg(tmp_path); init_db(cfg.state_dir)
+    props = []
+    for i in (1, 2, 3):
+        old = tmp_path / "Movies" / ("Ancien " + str(i) + ".mkv")
+        old.parent.mkdir(parents=True, exist_ok=True)
+        old.write_bytes(b"film" + str(i).encode())
+        new = tmp_path / "Movies" / ("Nouveau " + str(i) + ".mkv")
+        props.append({
+            "rating_key": str(i), "library": "Movies", "old_path": str(old), "new_path": str(new),
+            "old_name": old.name, "new_name": new.name, "original_title": "Nouveau " + str(i),
+            "year": 2000 + i, "tmdb_id": i,
+        })
+    replace_rename_proposals(cfg.state_dir, props)
+    res = apply_renames(cfg, ["1", "3"])
+    assert res["ok"] is True and res["applied"] == 2 and res["failed"] == 0
+    assert (tmp_path / "Movies" / "Nouveau 1.mkv").exists()
+    assert (tmp_path / "Movies" / "Nouveau 3.mkv").exists()
+    assert (tmp_path / "Movies" / "Ancien 2.mkv").exists()
+    assert not (tmp_path / "Movies" / "Nouveau 2.mkv").exists()
+    by_key = {p["rating_key"]: p for p in get_rename_proposals(cfg.state_dir)}
+    assert by_key["1"]["status"] == "applied" and by_key["3"]["status"] == "applied"
+    assert by_key["2"]["status"] == "proposed"

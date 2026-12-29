@@ -150,15 +150,30 @@ def apply_rename(config: Config, rating_key: str) -> dict:
         return {"ok": False, "message": "échec du déplacement"}
 
 
+def apply_renames(config: Config, rating_keys: list[str]) -> dict:
+    keys = []
+    for key in rating_keys or []:
+        k = str(key)
+        if k and k not in keys:
+            keys.append(k)
+    ok = 0
+    failed = 0
+    total = len(keys)
+    _status(config, "working", "Application des renommages…", 0.0 if total else None)
+    try:
+        for idx, key in enumerate(keys, 1):
+            _status(config, "working", "Renommage " + str(idx) + "/" + str(total),
+                    idx / max(1, total))
+            res = apply_rename(config, key)
+            if res.get("ok"):
+                ok += 1
+            else:
+                failed += 1
+    finally:
+        _status(config, "idle")
+    return {"ok": True, "applied": ok, "failed": failed}
+
+
 def apply_all_renames(config: Config) -> dict:
     proposals = [p for p in get_rename_proposals(config.state_dir) if p["status"] == "proposed"]
-    ok = 0; failed = 0
-    _status(config, "working", "Application des renommages…")
-    for p in proposals:
-        res = apply_rename(config, p["rating_key"])
-        if res.get("ok"):
-            ok += 1
-        else:
-            failed += 1
-    _status(config, "idle")
-    return {"ok": True, "applied": ok, "failed": failed}
+    return apply_renames(config, [str(p["rating_key"]) for p in proposals])

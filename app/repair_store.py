@@ -359,7 +359,9 @@ def replace_rename_proposals(state_dir, proposals: list[dict]) -> None:
 
 def get_rename_proposals(state_dir) -> list[dict]:
     with connect(state_dir) as conn:
-        rows = conn.execute("SELECT * FROM rename_proposals ORDER BY status, library, old_name").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM rename_proposals ORDER BY CASE status WHEN 'proposed' THEN 0 "
+            "WHEN 'failed' THEN 1 ELSE 2 END, library, old_name").fetchall()
     return [dict(r) for r in rows]
 
 

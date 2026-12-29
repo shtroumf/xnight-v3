@@ -171,6 +171,8 @@ def test_repair_queue_endpoints(tmp_path):
     rem = client.post("/api/repair/queue/remove", json={"id": qid})
     assert rem.status_code == 200 and len(rem.json()["queue"]["pending"]) == 1
     assert client.post("/api/repair/queue/remove", json={"id": 9999}).status_code == 404
+    assert client.post("/api/repair/renames/apply", json={}).status_code == 400
+    assert client.post("/api/repair/renames/apply", json={"rating_keys": []}).status_code == 400
 
 
 def test_catalogue_projection_endpoint_groups_films(tmp_path: Path):

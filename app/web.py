@@ -41,7 +41,8 @@ from .tmdb import TmdbClient
 from .wishes import add_wish, cancel_wish, list_wishes
 from .repair_actions import ACTIONS as REPAIR_ACTIONS
 from .repair_inspect import run_inspection
-from .repair_rename import apply_all_renames, apply_rename, build_rename_proposals
+from .repair_rename import (apply_all_renames, apply_rename, apply_renames,
+                            build_rename_proposals)
 from .repair_store import (enqueue_repair_action, find_active_repair_queue_item,
                            get_rename_proposals, get_repair_line, get_repair_queue,
                            get_repair_state, get_repair_summary, query_repair_lines,
@@ -69,6 +70,7 @@ class QueueRemoveRequest(BaseModel):
 
 class RenameApplyRequest(BaseModel):
     rating_key: str | None = None
+    rating_keys: list[str] | None = None
     apply_all: bool = False
 
 
@@ -126,6 +128,14 @@ def create_app(config: Config) -> FastAPI:
         latest_run = plan_state["runs"][0] if plan_state["runs"] else None
         repair_state = get_repair_summary(config.state_dir)
         renames = get_rename_proposals(config.state_dir)
+        rename_proposed = sum(1 for r in renames if r.get("status") == "proposed")
+        rename_applied = sum(1 for r in renames if r.get("status") == "applied")
+        rename_failed = sum(1 for r in renames if r.get("status") == "failed")
+        renames_stamp = "|".join(str(x) for x in (
+            len(renames), rename_proposed, rename_applied, rename_failed,
+            max((r.get("created_at") or "" for r in renames), default=""),
+            max((r.get("applied_at") or "" for r in renames), default=""),
+        ))
         return {
             "now": utc_now(),
             "version": __version__,
@@ -155,8 +165,12 @@ def create_app(config: Config) -> FastAPI:
                 "counts": repair_state["counts"],
                 "total_lines": repair_state["total_lines"],
                 "lines_stamp": repair_state["lines_stamp"],
-                "renames": renames[:200],
+                "renames": [],
                 "renames_total": len(renames),
+                "renames_proposed": rename_proposed,
+                "renames_applied": rename_applied,
+                "renames_failed": rename_failed,
+                "renames_stamp": renames_stamp,
                 "queue": get_repair_queue(config.state_dir),
                 "job_running": job_lock.locked(),
             },
@@ -258,8 +272,15 @@ def create_app(config: Config) -> FastAPI:
             if not _start_job(apply_all_renames, config):
                 return JSONResponse({"ok": False, "error": "Une inspection ou une réparation est déjà en cours."}, status_code=409)
             return JSONResponse({"ok": True, "started": True}, status_code=202)
+        if req.rating_keys:
+            keys = [str(k) for k in req.rating_keys if str(k or "").strip()]
+            if not keys:
+                return JSONResponse({"ok": False, "error": "rating_keys vide"}, status_code=400)
+            if not _start_job(apply_renames, config, keys):
+                return JSONResponse({"ok": False, "error": "Une inspection ou une réparation est déjà en cours."}, status_code=409)
+            return JSONResponse({"ok": True, "started": True, "count": len(keys)}, status_code=202)
         if not req.rating_key:
-            return JSONResponse({"ok": False, "error": "rating_key requis"}, status_code=400)
+            return JSONResponse({"ok": False, "error": "rating_key ou rating_keys requis"}, status_code=400)
         if not _start_job(apply_rename, config, req.rating_key):
             return JSONResponse({"ok": False, "error": "Une inspection ou une réparation est déjà en cours."}, status_code=409)
         return JSONResponse({"ok": True, "started": True}, status_code=202)

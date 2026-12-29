@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=11">
+  <link rel="stylesheet" href="/static/style.css?v=12">
 </head>
 <body>
   <header class="topbar">
@@ -222,9 +222,9 @@
                 <td>À cliquer pour voir les propositions avant de valider quoi que ce soit.</td>
               </tr>
               <tr>
-                <td><strong>Renommer</strong> / <strong>Tout appliquer</strong></td>
-                <td>Après « Préparer les renommages », sur chaque ligne ou en global.</td>
-                <td>Déplace le fichier vers le nom cible, sans réencodage (contenu intact) ; refuse d'écraser un fichier existant.</td>
+                <td><strong>Renommer</strong> / <strong>Tout sélectionner</strong> / <strong>Renommer la sélection</strong></td>
+                <td>Après « Préparer les renommages » : coche des films (ou « Tout cocher sur la page », « Tout sélectionner »), puis « Renommer la sélection » ; bouton « Renommer » sur une ligne seule.</td>
+                <td>Déplace les fichiers cochés vers leur nom cible en lot, sans réencodage (contenu intact) ; refuse d'écraser un fichier existant. La sélection persiste entre les pages et les filtres.</td>
                 <td>Fais d'abord un film pilote et vérifie son historique dans Plex après le scan.</td>
               </tr>
             </tbody>
@@ -353,11 +353,45 @@
         <div class="card-head">
           <div>
             <h2>Renommage de la bibliothèque</h2>
-            <p class="muted">Format cible : <code>Titre (année).mkv</code> à plat dans Movies/ ou Anime/. Le titre est le titre original si la langue originale est l'anglais ou le français ; sinon le titre anglais (TMDB), ou le titre français s'il n'y a pas de titre anglais. Aperçu avant validation ; fais d'abord un film pilote et vérifie son historique dans Plex après son scan.</p>
+            <p class="muted">Format cible : <code>Titre (année).mkv</code> à plat dans Movies/ ou Anime/. Le titre est le titre original si la langue originale est l'anglais ou le français ; sinon le titre anglais (TMDB), ou le titre français s'il n'y a pas de titre anglais. Aperçu avant validation ; sélectionne ensuite quelques films ou « Tout sélectionner » et lance « Renommer la sélection » en lot. Fais d'abord un film pilote et vérifie son historique dans Plex après son scan.</p>
           </div>
           <button class="btn" id="rename-prepare-btn">Préparer les renommages</button>
         </div>
         <div id="rename-summary" class="muted"></div>
+        <div id="rename-toolbar" class="repair-toolbar hidden">
+          <div class="toolbar-row">
+            <label class="toolbar-field">Nom
+              <input type="search" id="rename-filter-name" placeholder="filtrer par nom…" autocomplete="off">
+            </label>
+            <label class="toolbar-field">Statut
+              <select id="rename-filter-status">
+                <option value="">tous</option>
+                <option value="proposed">à renommer</option>
+                <option value="applied">renommé</option>
+                <option value="failed">échec</option>
+              </select>
+            </label>
+            <label class="toolbar-field">Lignes par page
+              <select id="rename-page-size">
+                <option value="25">25</option>
+                <option value="50" selected>50</option>
+                <option value="100">100</option>
+                <option value="200">200</option>
+              </select>
+            </label>
+            <button class="btn" id="rename-prev" type="button">‹ précédent</button>
+            <span class="muted" id="rename-page">page —</span>
+            <button class="btn" id="rename-next" type="button">suivant ›</button>
+            <span class="muted" id="rename-list-count"></span>
+          </div>
+          <div class="toolbar-row toolbar-sort">
+            <label class="inline-check"><input type="checkbox" id="rename-select-page"> Tout cocher sur la page</label>
+            <button class="btn" id="rename-select-filtered" type="button">Tout sélectionner</button>
+            <button class="btn" id="rename-clear-selection" type="button">Vider la sélection</button>
+            <button class="btn primary" id="rename-apply-selected" type="button" disabled>Renommer la sélection</button>
+            <span class="muted" id="rename-selected-count">0 sélectionné</span>
+          </div>
+        </div>
         <div id="rename-list"></div>
       </section>
     </section>
@@ -378,6 +412,6 @@
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=11"></script>
+  <script src="/static/app.js?v=12"></script>
 </body>
 </html>
