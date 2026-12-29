@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import shutil
+import subprocess
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +16,8 @@ from .config import Config
 from .db import set_module_status, utc_now
 from .download import DownloadError, download_stream, fmt_bytes
 from .gateway import PanelGateway
-from .media import estimate_audio_delay
+from .media import (estimate_audio_delay, estimate_delay_from_signals, extract_pcm16_wav,
+                    find_ffmpeg, read_wav_mono)
 from .mux import (MAX_RESIDUAL_MS, MuxError, classify_streams, detect_language_file, graft_remux,
                   graft_remux_synced, normalize_lang, output_residuals, probe_media,
                   verify_language_file, verify_output_loose, verify_output_structure)
@@ -270,6 +272,110 @@ def _stream_norm_start(probe: dict, kind: str, type_index: int) -> float:
     return st - base
 
 
+def _video_fps(probe: dict) -> float | None:
+    groups = classify_streams(probe)
+    if not groups["video"]:
+        return None
+    v = groups["video"][0]
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        raw = str(v.get(key) or "").strip()
+        if not raw:
+            continue
+        if "/" in raw:
+            try:
+                num, den = raw.split("/", 1)
+                n, d = float(num), float(den)
+                if n > 0 and d > 0:
+                    return n / d
+            except (TypeError, ValueError, ZeroDivisionError):
+                pass
+        else:
+            try:
+                x = float(raw)
+                if x > 0:
+                    return x
+            except (TypeError, ValueError):
+                pass
+    return None
+
+
+def _resample_french_audio(config: Config, line: dict, tmp: Path, local: Path, ex_probe: dict,
+                           fr_entry: dict, panel_path: str, panel_probe: dict, dur_p: float,
+                           ctx: dict) -> dict | None:
+    """Reutilise l'audio francais d'origine en le reechantillonnant a la cadence du panel."""
+    fps_l = _video_fps(ex_probe)
+    fps_p = _video_fps(panel_probe)
+    if not fps_l or not fps_p:
+        return None
+    q = fps_p / fps_l
+    if not (0.85 <= q <= 1.18) or abs(1.0 - q) < 0.015:
+        return None
+    dur_l = float((ex_probe.get("format") or {}).get("duration") or 0.0)
+    fr_idx = int(fr_entry.get("type_index") or 0)
+    groups = classify_streams(ex_probe)
+    audio_streams = groups["audio"]
+    sr = 48000
+    if 0 <= fr_idx < len(audio_streams):
+        try:
+            sr = int(audio_streams[fr_idx].get("sample_rate") or 48000)
+        except (TypeError, ValueError):
+            sr = 48000
+    ffmpeg = find_ffmpeg()
+    win = 60.0
+    sync_dir = tmp / "resample_sync"
+    sync_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    try:
+        for i, frac in enumerate((0.12, 0.37, 0.62, 0.85)):
+            pos_p = max(0.0, min(dur_p - win, dur_p * frac))
+            pos_l = pos_p * q
+            if dur_l > 0 and pos_l + win * q + 0.5 > dur_l:
+                continue
+            ref_wav = sync_dir / ("ref_" + str(i) + ".wav")
+            oth_wav = sync_dir / ("oth_" + str(i) + ".wav")
+            if not extract_pcm16_wav(ffmpeg, panel_path, 0, pos_p, win, ref_wav):
+                continue
+            af = "atempo=" + f"{q:.6f}"
+            if not extract_pcm16_wav(ffmpeg, str(local), fr_idx, pos_l, win, oth_wav, af=af):
+                continue
+            res = estimate_delay_from_signals(read_wav_mono(ref_wav), read_wav_mono(oth_wav),
+                                              max_delay_s=5.0)
+            results.append(res)
+    finally:
+        shutil.rmtree(sync_dir, ignore_errors=True)
+    good = [r for r in results if r.get("ok") and r.get("confidence", 0.0) >= 0.20]
+    if len(good) < 2:
+        return None
+    delays = sorted(float(r["delay_s"]) for r in good)
+    spread = round(max(delays) - min(delays), 4)
+    if spread > 0.15:
+        return None
+    delay_s = round(delays[len(delays) // 2], 4)
+    confs = sorted(float(r["confidence"]) for r in good)
+    out_audio = tmp / ("french_resampled_" + str(line["rating_key"]) + ".mka")
+    filters = [f"asetrate={int(round(sr * q))}", "aresample=48000"]
+    if delay_s >= 0:
+        filters.append(f"atrim=start={delay_s:.4f},asetpts=PTS-STARTPTS")
+    else:
+        filters.append(f"adelay={int(round(-delay_s * 1000))}:all=1")
+    filters += ["apad", f"atrim=duration={dur_p:.3f}", "asetpts=PTS-STARTPTS"]
+    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(local),
+           "-vn", "-map", f"0:a:{fr_idx}", "-af", ",".join(filters),
+           "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000", str(out_audio)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800,
+                              encoding="utf-8", errors="replace")
+    except Exception:
+        return None
+    if proc.returncode != 0 or not out_audio.exists() or out_audio.stat().st_size < 1000:
+        return None
+    if ctx is not None:
+        ctx.setdefault("paths", []).append(str(out_audio))
+    return {"path": str(out_audio), "q": round(q, 6), "delay_s": delay_s,
+            "confidence": round(confs[len(confs) // 2], 4), "spread_s": spread,
+            "fps_local": round(fps_l, 3), "fps_panel": round(fps_p, 3)}
+
+
 def _vo_language(config: Config, line: dict, panel_path: str, probe: dict, tmp: Path) -> str:
     """Langue de la piste audio du flux panel (ecoute, puis TMDB en secours)."""
     try:
@@ -402,8 +508,38 @@ def _do_improve_video(config: Config, line: dict, gesture: str, ctx: dict) -> di
     cadence_mismatch = dur_p > 1 and dur_l > 1 and abs(dur_p - dur_l) / dur_p > 0.02
 
     if cadence_mismatch:
-        # Audio d'origine a une autre cadence/duree (ex. PAL 25 i/s vs 23,976) : impossible a
-        # conserver tel quel sans deriver. On prend la piste francaise du panel si elle existe.
+        # Audio d'origine a une autre cadence/duree (ex. PAL 25 i/s vs 23,976) : on tente
+        # d'abord de reutiliser TON audio francais en le reechantillonnant a la cadence du panel.
+        resampled = _resample_french_audio(config, line, tmp, local, ex_probe, fr_entry,
+                                           dl["path"], probe, dur_p, ctx)
+        if resampled is not None:
+            entries_r: list[dict] = [{"path": dl["path"], "type": "v", "type_index": 0,
+                                      "_start": _stream_norm_start(probe, "v", 0)}]
+            vo_lang_r = None
+            if groups["audio"]:
+                vo_lang_r = _vo_language(config, line, dl["path"], probe, tmp)
+                if vo_lang_r != "fra":
+                    entries_r.append({"path": dl["path"], "type": "a", "type_index": 0,
+                                      "language": vo_lang_r, "title": "Version originale",
+                                      "default": False, "_start": _stream_norm_start(probe, "a", 0)})
+                else:
+                    vo_lang_r = None
+            entries_r.append({"path": resampled["path"], "type": "a", "type_index": 0,
+                              "language": "fra", "title": "Français", "default": True,
+                              "_start": 0.0})
+            res_r = _verify_and_install(config, line, tmp, entries_r, label)
+            msg_r = ("Image amelioree (" + str(w) + "x" + str(h) + ", " + str(bitrate) + " kb/s), "
+                     "ton audio français d'origine reechantillonne (" +
+                     str(resampled["fps_local"]) + " -> " + str(resampled["fps_panel"]) +
+                     " i/s, recalage " + str(int(round(resampled["delay_s"] * 1000))) +
+                     " ms, fin completee par silence)")
+            if vo_lang_r:
+                msg_r += ", piste " + vo_lang_r + " ajoutee"
+            msg_r += " et verifiee."
+            return {"message": msg_r, "backup": res_r["backup"], "sync": res_r["sync"],
+                    "vo_language": vo_lang_r, "french_source": "resampled",
+                    "resample": resampled}
+        # Sinon (reechantillonnage impossible), on prend la piste francaise du panel si elle existe.
         bf = (line.get("panel_match") or {}).get("best_fr")
         if not bf:
             raise RepairError("audio francais d'origine desynchronise (duree " + _fmt_dur(dur_l) +

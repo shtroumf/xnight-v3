@@ -114,14 +114,17 @@ def extract_audio_local(ffmpeg: str, path: str | Path, audio_index: int, positio
 
 
 def extract_pcm16_wav(ffmpeg: str, path: str | Path, audio_index: int, position_s: float,
-                      duration_s: float, out_path: Path, timeout: int = 600) -> bool:
+                      duration_s: float, out_path: Path, timeout: int = 600,
+                      af: str | None = None) -> bool:
     out_path = Path(out_path)
     if out_path.exists():
         out_path.unlink()
     cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-           "-ss", f"{max(0.0, float(position_s)):.3f}", "-i", str(path),
-           "-t", f"{float(duration_s):.3f}", "-vn", "-map", f"0:a:{int(audio_index)}",
-           "-ac", "1", "-ar", "16000", "-f", "wav", str(out_path)]
+           "-ss", f"{max(0.0, float(position_s)):.3f}", "-i", str(path)]
+    if af:
+        cmd += ["-af", af]
+    cmd += ["-t", f"{float(duration_s):.3f}", "-vn", "-map", f"0:a:{int(audio_index)}",
+            "-ac", "1", "-ar", "16000", "-f", "wav", str(out_path)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                               encoding="utf-8", errors="replace")
