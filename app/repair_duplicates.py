@@ -215,17 +215,23 @@ def _frames_match(path_a: str, dur_a: float, path_b: str, dur_b: float) -> bool:
         return False
     ffmpeg = find_ffmpeg()
     fr = (0.18, 0.34, 0.5, 0.66, 0.82)
-    good = 0
-    total = 0
+    corrs = []
     for frac in fr:
         fa = _frame_signature(ffmpeg, path_a, dur_a * frac)
         fb = _frame_signature(ffmpeg, path_b, dur_b * frac)
         if fa is None or fb is None:
             continue
-        total += 1
-        if _corr_samples(fa, fb) >= 0.85:
-            good += 1
-    return total >= 3 and good >= max(3, total - 1)
+        corrs.append(_corr_samples(fa, fb))
+    if len(corrs) < 3:
+        return False
+    good = sum(1 for c in corrs if c >= 0.85)
+    if good >= max(3, len(corrs) - 1):
+        return True
+    # tolerance HDR/SDR ou etalonnage different : plusieurs images tres proches
+    ordered = sorted(corrs)
+    median = ordered[len(ordered) // 2]
+    close = sum(1 for c in corrs if c >= 0.45)
+    return median >= 0.60 and close >= 4
 
 
 def _norm_entries(entries: list[dict], preferred_lang: str = "fra") -> list[dict]:
@@ -368,41 +374,40 @@ def analyze_duplicate_pair(source_path: str | Path, target_path: str | Path, tmp
         "path": chosen_info["path"], "type": "v", "type_index": chosen_info["video_index"],
         "offset_s": offsets[file_key_for_chosen()], "_start": chosen_info["video_start"],
     })
-    # --- Audio : meilleure piste par langue, en priorisant le fichier choisi a egalite ---
-    languages: list[str] = []
-    for info in (chosen_info, info_a, info_b):
-        for a in info["audio"]:
-            if a["language"] not in languages:
-                languages.append(a["language"])
+    # --- Audio : toutes les pistes du fichier choisi + langues manquantes de l'autre ---
     audio_plan = []
-    for lang in languages:
-        cand_chosen = _best_audio(chosen_info, lang)
-        cand_other = _best_audio(other_info, lang) if import_other else None
-        picked = None
-        if cand_chosen and cand_other:
-            score_chosen = (cand_chosen["channels"], cand_chosen["bitrate"], _CODEC_RANK.get(cand_chosen["codec"], 0))
-            score_other = (cand_other["channels"], cand_other["bitrate"], _CODEC_RANK.get(cand_other["codec"], 0))
-            if score_other > score_chosen:
-                picked = ("other", cand_other)
-            else:
-                picked = ("chosen", cand_chosen)
-        elif cand_chosen:
-            picked = ("chosen", cand_chosen)
-        elif cand_other:
-            picked = ("other", cand_other)
-        if not picked:
-            continue
-        origin, track = picked
-        src_info = chosen_info if origin == "chosen" else other_info
-        src_key = file_key_for_chosen() if origin == "chosen" else file_key_other()
-        title = track.get("title") or _LANG_LABELS.get(lang, "Audio " + lang)
+    chosen_langs = set()
+    for track in chosen_info["audio"]:
+        lang = track["language"]
+        chosen_langs.add(lang)
+        title = track.get("title") or _LANG_LABELS.get(lang, "Audio " + str(track["index"] + 1))
         entries.append({
-            "path": src_info["path"], "type": "a", "type_index": track["index"],
-            "language": lang, "title": title, "default": False,
-            "offset_s": offsets[src_key], "_start": track["start"],
+            "path": chosen_info["path"], "type": "a", "type_index": track["index"],
+            "language": lang, "title": title, "default": bool(track.get("default")),
+            "offset_s": offsets[file_key_for_chosen()], "_start": track["start"],
         })
-        audio_plan.append({"language": lang, "origin": origin, "channels": track["channels"],
+        audio_plan.append({"language": lang, "origin": "chosen", "channels": track["channels"],
                            "codec": track["codec"], "bitrate": track["bitrate"]})
+    if import_other:
+        other_langs: list[str] = []
+        for track in other_info["audio"]:
+            if track["language"] not in other_langs:
+                other_langs.append(track["language"])
+        for lang in other_langs:
+            if lang in chosen_langs:
+                continue
+            track = _best_audio(other_info, lang)
+            if not track:
+                continue
+            chosen_langs.add(lang)
+            title = track.get("title") or _LANG_LABELS.get(lang, "Audio " + str(track["index"] + 1))
+            entries.append({
+                "path": other_info["path"], "type": "a", "type_index": track["index"],
+                "language": lang, "title": title, "default": False,
+                "offset_s": offsets[file_key_other()], "_start": track["start"],
+            })
+            audio_plan.append({"language": lang, "origin": "other", "channels": track["channels"],
+                               "codec": track["codec"], "bitrate": track["bitrate"]})
     # --- Sous-titres : tous ceux du fichier choisi (codecs compatibles MKV) + FR/EN manquants de l'autre ---
     sub_plan = []
     chosen_sub_langs = set()
@@ -446,7 +451,7 @@ def analyze_duplicate_pair(source_path: str | Path, target_path: str | Path, tmp
                   "codec": chosen_info["video_codec"], "bitrate": chosen_info["video_bitrate"],
                   "fps": chosen_info["fps"]},
         "audio": audio_plan, "subtitles": sub_plan, "import_other": import_other,
-        "video_duration": chosen_info["duration"],
+        "video_duration": chosen_info["duration"] + max(offset_a, offset_b),
         "entries": entries,
         "duration_a": dur_a, "duration_b": dur_b, "fps_a": fps_a, "fps_b": fps_b,
         "sync": {"ok": True, "delay_s": sync_detail.get("delay_s") if sync_detail else None,

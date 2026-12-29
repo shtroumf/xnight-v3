@@ -52,11 +52,9 @@ def test_analyze_audio_sync_combines_best_video_best_audio_and_subs(tmp_path, mo
     # B est en retard de 0.5 s sur A -> A decale de +0.5 s, B a 0
     assert plan["offsets"] == {"source": 0.5, "target": 0.0}
     audios = [e for e in plan["entries"] if e["type"] == "a"]
-    # meilleur francais = B (6 canaux), meilleur anglais = A (6 canaux)
-    fra = next(e for e in audios if e["language"] == "fra")
-    eng = next(e for e in audios if e["language"] == "eng")
-    assert fra["path"] == "B.mkv" and fra["offset_s"] == 0.0
-    assert eng["path"] == "A.mkv" and eng["offset_s"] == 0.5
+    # toutes les pistes du fichier choisi (A) sont conservees, avec le decalage global
+    assert {(e["path"], e["language"]) for e in audios} == {("A.mkv", "fra"), ("A.mkv", "eng")}
+    assert all(e["offset_s"] == 0.5 for e in audios)
     assert audios[0]["language"] == "fra" and audios[0]["default"] is True
     subs = [e for e in plan["entries"] if e["type"] == "s"]
     assert {(s["path"], s["language"]) for s in subs} == {("A.mkv", "fra"), ("B.mkv", "eng")}
