@@ -107,7 +107,8 @@ def test_js_renders_plan_and_replacement_and_polling():
     assert "function renderPlan(" in js
     assert "/api/plan/replace" in js
     assert "Fiche" in js or "fiche-line" in js
-    assert "function renderRepair(" in js and "/api/repair/action" in js
+    assert "function renderRepair(" in js and "/api/repair/queue/add" in js
+    assert "function renderRepairQueue(" in js and "/api/repair/queue/remove" in js
     assert "/api/repair/renames/prepare" in js and "/api/repair/inspect" in js
     assert "function loadCatalogue(" in js and "/api/catalogue" in js
     assert "tmdb-link" in js and "showTmdbHover" in js
@@ -145,6 +146,31 @@ def test_repair_endpoints_validation_and_state(tmp_path: Path):
     r = client.post("/api/repair/action", json={"rating_key": "1", "gesture": "add_fr_audio"})
     assert r.status_code == 404
     assert client.post("/api/force", json={"stream_id": "999"}).status_code == 404
+
+
+def test_repair_queue_endpoints(tmp_path):
+    from app.repair_store import save_repair_lines
+    client = make_client(tmp_path)
+    state_dir = tmp_path / "state"
+    init_db(state_dir)
+    save_repair_lines(state_dir, [{
+        "rating_key": "7", "library": "Movies", "plex_title": "Les Goonies",
+        "original_title": "The Goonies", "year": 1985, "local_path": "/x.mkv", "file_path": "/x.mkv",
+        "width": 1280, "height": 720, "bitrate_kbps": 2000, "audio": [], "subtitles": [],
+        "panel_match": {}, "status": "améliorable", "cases": [], "signals": [], "actions": [],
+    }])
+    r1 = client.post("/api/repair/queue/add", json={"rating_key": "7", "gesture": "relabel"})
+    assert r1.status_code == 202
+    r2 = client.post("/api/repair/queue/add", json={"rating_key": "7", "gesture": "assemble"})
+    assert r2.status_code == 202
+    dup = client.post("/api/repair/queue/add", json={"rating_key": "7", "gesture": "relabel"})
+    assert dup.status_code == 409
+    q = client.get("/api/state").json()["repair"]["queue"]
+    assert len(q["pending"]) == 2
+    qid = q["pending"][0]["id"]
+    rem = client.post("/api/repair/queue/remove", json={"id": qid})
+    assert rem.status_code == 200 and len(rem.json()["queue"]["pending"]) == 1
+    assert client.post("/api/repair/queue/remove", json={"id": 9999}).status_code == 404
 
 
 def test_catalogue_projection_endpoint_groups_films(tmp_path: Path):

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=10">
 </head>
 <body>
   <header class="topbar">
@@ -46,6 +46,17 @@
           <span class="legend-item"><i class="swatch waiting"></i>en attente</span>
           <span class="legend-item"><i class="swatch error"></i>échec</span>
         </div>
+      </section>
+
+      <section class="card" id="repair-queue-card">
+        <div class="card-head">
+          <div>
+            <h2>File d'attente des réparations</h2>
+            <p class="muted">Actions choisies dans l'onglet Reprise Plex : exécutées une par une, dans l'ordre d'ajout. Tu peux retirer une action encore en attente.</p>
+          </div>
+          <span class="badge" id="repair-queue-count">—</span>
+        </div>
+        <div id="repair-queue"></div>
       </section>
 
       <div class="grid-2">
@@ -148,7 +159,7 @@
       <details class="card action-legend">
         <summary><span class="legend-title">Légende des boutons — que faire ?</span><span class="legend-hint">cliquer pour afficher / masquer</span></summary>
         <div class="action-legend-body">
-        <p class="muted">Chaque bouton d'action modifie un film de ta bibliothèque Plex. Avant tout remplacement, ton fichier d'origine est déplacé dans <code>delme/remplaces/</code> ; en cas d'échec il reste intact et les fichiers temporaires vont dans <code>delme/echecs/</code> avec un <code>explication.txt</code>. Le geste télécharge le flux panel sous verrou unique, le mesure réellement, vérifie la langue française par écoute et la synchronisation (≤ 20 ms) avant de remplacer. Il n'y a pas de dialogue de confirmation : un clic lance le geste.</p>
+        <p class="muted">Chaque bouton d'action modifie un film de ta bibliothèque Plex. Avant tout remplacement, ton fichier d'origine est déplacé dans <code>delme/remplaces/</code> ; en cas d'échec il reste intact et les fichiers temporaires vont dans <code>delme/echecs/</code> avec un <code>explication.txt</code>. Le geste télécharge le flux panel sous verrou unique, le mesure réellement, vérifie la langue française par écoute et la synchronisation (≤ 20 ms) avant de remplacer. Il n'y a pas de dialogue de confirmation : <strong>un clic ajoute le geste à la file d'attente des réparations</strong> (visible dans l'onglet Acquisition), qui les exécute un par un dans l'ordre d'ajout ; tu peux retirer un geste encore en attente depuis cette file.</p>
         <p class="muted"><strong>Badges des lignes :</strong> <span class="legend-badge ameliorable">améliorable</span> = le panel a quelque chose de concret à apporter (image, son, piste ou sous-titres manquants) ; <span class="legend-badge signale">signalé</span> = simple information, pas forcément un défaut, c'est à toi de juger ; <strong>non traité</strong> = fichier <code>.avi</code> ignoré, aucun bouton.</p>
         <div class="table-wrap">
           <table class="legend-table">
@@ -367,6 +378,6 @@
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

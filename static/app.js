@@ -591,6 +591,58 @@
     }
   }
 
+  function fmtQueueTitle(it) {
+    return (it.title || "?") + (it.year ? " (" + it.year + ")" : "");
+  }
+
+  function renderRepairQueue(queue) {
+    const el = $("repair-queue");
+    if (!el) return;
+    const running = queue.running || [];
+    const pending = queue.pending || [];
+    const recent = queue.recent || [];
+    const active = running.length + pending.length;
+    $("repair-queue-count").textContent = active ? active + " action(s) en attente" : "file vide";
+    if (!active && !recent.length) {
+      el.innerHTML = '<div class="empty-block">File d\'attente vide. Ajoute des actions depuis l\'onglet Reprise Plex.</div>';
+      return;
+    }
+    let html = "";
+    if (active) {
+      html += '<div class="queue-list">';
+      running.forEach((it) => {
+        const label = GESTURE_LABELS[it.gesture] || it.gesture || "?";
+        html += '<div class="queue-item running"><span class="badge">en cours</span>' +
+          '<div class="queue-main"><strong>' + esc(fmtQueueTitle(it)) + '</strong> — ' + esc(label) +
+          (it.library ? ' <span class="muted">· ' + esc(it.library) + '</span>' : '') +
+          '<div class="queue-msg">' + esc(it.message || "En cours…") + '</div></div>' +
+          '<div class="queue-side muted">' + esc(fmtTime(it.started_at)) + '</div></div>';
+      });
+      pending.forEach((it, idx) => {
+        const label = GESTURE_LABELS[it.gesture] || it.gesture || "?";
+        html += '<div class="queue-item pending"><span class="badge">#' + (idx + 1) + '</span>' +
+          '<div class="queue-main"><strong>' + esc(fmtQueueTitle(it)) + '</strong> — ' + esc(label) +
+          (it.library ? ' <span class="muted">· ' + esc(it.library) + '</span>' : '') + '</div>' +
+          '<div class="queue-side muted">ajouté ' + esc(fmtTime(it.created_at)) + '</div>' +
+          '<button class="btn queue-remove-btn" data-id="' + esc(it.id) + '" type="button">Retirer</button></div>';
+      });
+      html += '</div>';
+    }
+    if (recent.length) {
+      html += '<h3 class="subhead">Terminées récemment</h3><div class="queue-list">' +
+        recent.map((it) => {
+          const ok = it.status === "success";
+          const label = GESTURE_LABELS[it.gesture] || it.gesture || "?";
+          return '<div class="queue-item ' + (ok ? "success" : "failed") + '"><span class="badge">' + (ok ? "✓ réussi" : "✗ échoué") + '</span>' +
+            '<div class="queue-main"><strong>' + esc(fmtQueueTitle(it)) + '</strong> — ' + esc(label) +
+            (it.library ? ' <span class="muted">· ' + esc(it.library) + '</span>' : '') +
+            '<div class="queue-msg">' + esc(it.message || "") + '</div></div>' +
+            '<div class="queue-side muted">' + esc(fmtTime(it.finished_at)) + '</div></div>';
+        }).join("") + '</div>';
+    }
+    el.innerHTML = html;
+  }
+
   let lastState = null;
 
   function renderState(state) {
@@ -598,6 +650,7 @@
     renderModules(state.modules || [], state.groups || []);
     renderActivity(state.modules || []);
     renderIpAlert(state.ip_alert);
+    renderRepairQueue((state.repair || {}).queue || {});
     renderPlan(state.acquisition || {});
     renderNights(state.acquisition || {});
     renderWishes((state.acquisition || {}).wishes || []);
@@ -737,14 +790,29 @@
     try { await postJson("/api/repair/inspect"); $("inspect-btn").disabled = true; setTimeout(refresh, 400); }
     catch (err) { reportRepairError("repair-lines", err); }
   });
+  $("repair-queue").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest(".queue-remove-btn");
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      const data = await postJson("/api/repair/queue/remove", { id: Number(btn.dataset.id) });
+      if (data.queue) renderRepairQueue(data.queue);
+      setTimeout(refresh, 200);
+      loadRepairLines();
+    } catch (err) {
+      reportRepairError("repair-queue", err);
+      btn.disabled = false;
+    }
+  });
   $("repair-lines").addEventListener("click", async (ev) => {
     const btn = ev.target.closest(".gesture-btn");
     if (!btn) return;
     btn.disabled = true;
     try {
-      await postJson("/api/repair/action", { rating_key: btn.dataset.rk, gesture: btn.dataset.gesture });
+      await postJson("/api/repair/queue/add", { rating_key: btn.dataset.rk, gesture: btn.dataset.gesture });
       btn.dataset.done = "1";
-      setTimeout(refresh, 400);
+      btn.textContent = "Ajouté à la file ✓";
+      setTimeout(refresh, 300);
     } catch (err) {
       reportRepairError("repair-lines", err);
       btn.disabled = false;

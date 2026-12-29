@@ -11,7 +11,7 @@ from .architecture import MODULE_BY_ID, MODULE_IDS, VALID_STATUSES
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -193,6 +193,21 @@ CREATE TABLE IF NOT EXISTS repair_lines (
     result_message TEXT,
     result_at TEXT,
     result_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS repair_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rating_key TEXT NOT NULL,
+    gesture TEXT NOT NULL,
+    title TEXT,
+    year INTEGER,
+    library TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    message TEXT,
+    delme_path TEXT
 );
 
 CREATE TABLE IF NOT EXISTS rename_proposals (

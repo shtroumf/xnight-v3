@@ -255,6 +255,93 @@ def query_repair_lines(lines: list[dict], *, q: str = "", status: str = "", reas
             "sort": sort, "dir": "desc" if str(direction).lower() == "desc" else "asc"}
 
 
+def enqueue_repair_action(state_dir, rating_key: str, gesture: str, title: str | None,
+                          year: int | None, library: str | None) -> int:
+    with connect(state_dir) as conn:
+        cur = conn.execute(
+            "INSERT INTO repair_queue(rating_key, gesture, title, year, library, status, created_at) "
+            "VALUES(?,?,?,?,?,'pending',?)",
+            (str(rating_key), str(gesture), title, year, library, utc_now()),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+
+
+def find_active_repair_queue_item(state_dir, rating_key: str, gesture: str) -> dict | None:
+    with connect(state_dir) as conn:
+        row = conn.execute(
+            "SELECT * FROM repair_queue WHERE rating_key=? AND gesture=? "
+            "AND status IN ('pending','running') ORDER BY id LIMIT 1",
+            (str(rating_key), str(gesture)),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_repair_queue(state_dir, history_limit: int = 15) -> dict:
+    with connect(state_dir) as conn:
+        pending = [dict(r) for r in conn.execute(
+            "SELECT * FROM repair_queue WHERE status='pending' ORDER BY id").fetchall()]
+        running = [dict(r) for r in conn.execute(
+            "SELECT * FROM repair_queue WHERE status='running' ORDER BY id").fetchall()]
+        recent = [dict(r) for r in conn.execute(
+            "SELECT * FROM repair_queue WHERE status IN ('success','failed','cancelled') "
+            "ORDER BY COALESCE(finished_at, created_at) DESC, id DESC LIMIT ?",
+            (int(history_limit),)).fetchall()]
+        counts = {r["status"]: r["n"] for r in conn.execute(
+            "SELECT status, COUNT(*) AS n FROM repair_queue GROUP BY status").fetchall()}
+    return {"running": running, "pending": pending, "recent": recent, "counts": counts}
+
+
+def claim_next_repair_queue_item(state_dir) -> dict | None:
+    with connect(state_dir) as conn:
+        row = conn.execute(
+            "SELECT * FROM repair_queue WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
+        if not row:
+            return None
+        now = utc_now()
+        conn.execute(
+            "UPDATE repair_queue SET status='running', started_at=?, message='En cours…' WHERE id=?",
+            (now, row["id"]),
+        )
+        conn.commit()
+        item = dict(row)
+        item["status"] = "running"
+        item["started_at"] = now
+        item["message"] = "En cours…"
+        return item
+
+
+def finish_repair_queue_item(state_dir, item_id: int, status: str, message: str | None,
+                             delme_path: str | None = None) -> None:
+    with connect(state_dir) as conn:
+        conn.execute(
+            "UPDATE repair_queue SET status=?, message=?, delme_path=?, finished_at=? WHERE id=?",
+            (status, message, delme_path, utc_now(), int(item_id)),
+        )
+        conn.commit()
+
+
+def recover_repair_queue(state_dir) -> int:
+    with connect(state_dir) as conn:
+        cur = conn.execute(
+            "UPDATE repair_queue SET status='pending', started_at=NULL, message=NULL "
+            "WHERE status='running'")
+        conn.commit()
+        return int(cur.rowcount or 0)
+
+
+def remove_repair_queue_item(state_dir, item_id: int) -> tuple[bool, str]:
+    with connect(state_dir) as conn:
+        row = conn.execute("SELECT status FROM repair_queue WHERE id=?", (int(item_id),)).fetchone()
+        if not row:
+            return False, "action introuvable"
+        if row["status"] == "running":
+            return False, "action en cours : impossible de la retirer"
+        conn.execute("DELETE FROM repair_queue WHERE id=?", (int(item_id),))
+        conn.commit()
+        return True, "retirée"
+
+
 def replace_rename_proposals(state_dir, proposals: list[dict]) -> None:
     now = utc_now()
     with connect(state_dir) as conn:

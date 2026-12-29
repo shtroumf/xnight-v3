@@ -27,9 +27,14 @@ def main() -> None:
     orchestrator = Orchestrator(config)
     orchestrator.start()
     app = create_app(config)
+    from .repair_queue import RepairQueueWorker
+
+    queue_worker = RepairQueueWorker(config, job_lock=app.state.job_lock)
+    queue_worker.start()
     try:
         uvicorn.run(app, host="0.0.0.0", port=config.web_port, log_level="info", access_log=False)
     finally:
+        queue_worker.stop()
         orchestrator.stop()
 
 

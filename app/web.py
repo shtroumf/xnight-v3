@@ -39,11 +39,13 @@ from .panel_client import PanelClient
 from .plan_store import get_plan, replace_with_spare
 from .tmdb import TmdbClient
 from .wishes import add_wish, cancel_wish, list_wishes
-from .repair_actions import ACTIONS as REPAIR_ACTIONS, apply_repair_action
+from .repair_actions import ACTIONS as REPAIR_ACTIONS
 from .repair_inspect import run_inspection
 from .repair_rename import apply_all_renames, apply_rename, build_rename_proposals
-from .repair_store import (get_rename_proposals, get_repair_line, get_repair_state,
-                           get_repair_summary, query_repair_lines)
+from .repair_store import (enqueue_repair_action, find_active_repair_queue_item,
+                           get_rename_proposals, get_repair_line, get_repair_queue,
+                           get_repair_state, get_repair_summary, query_repair_lines,
+                           remove_repair_queue_item)
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +61,10 @@ class ReplaceRequest(BaseModel):
 class RepairActionRequest(BaseModel):
     rating_key: str
     gesture: str
+
+
+class QueueRemoveRequest(BaseModel):
+    id: int
 
 
 class RenameApplyRequest(BaseModel):
@@ -151,6 +157,7 @@ def create_app(config: Config) -> FastAPI:
                 "lines_stamp": repair_state["lines_stamp"],
                 "renames": renames[:200],
                 "renames_total": len(renames),
+                "queue": get_repair_queue(config.state_dir),
                 "job_running": job_lock.locked(),
             },
         }
@@ -199,15 +206,45 @@ def create_app(config: Config) -> FastAPI:
             return JSONResponse({"ok": False, "error": "Une inspection ou une réparation est déjà en cours."}, status_code=409)
         return JSONResponse({"ok": True, "started": True}, status_code=202)
 
-    @app.post("/api/repair/action")
-    def api_repair_action(req: RepairActionRequest) -> JSONResponse:
+    def _enqueue_repair_action(req: RepairActionRequest) -> JSONResponse:
         if req.gesture not in REPAIR_ACTIONS:
             return JSONResponse({"ok": False, "error": "geste inconnu"}, status_code=400)
-        if get_repair_line(config.state_dir, req.rating_key) is None:
+        line = get_repair_line(config.state_dir, req.rating_key)
+        if line is None:
             return JSONResponse({"ok": False, "error": "ligne introuvable"}, status_code=404)
-        if not _start_job(apply_repair_action, config, req.rating_key, req.gesture):
-            return JSONResponse({"ok": False, "error": "Une inspection ou une réparation est déjà en cours."}, status_code=409)
-        return JSONResponse({"ok": True, "started": True}, status_code=202)
+        duplicate = find_active_repair_queue_item(config.state_dir, req.rating_key, req.gesture)
+        if duplicate:
+            return JSONResponse({"ok": False, "error": "Cette action est déjà dans la file d'attente.",
+                                 "queued": duplicate}, status_code=409)
+        item_id = enqueue_repair_action(
+            config.state_dir, req.rating_key, req.gesture,
+            line.get("plex_title") or line.get("original_title"),
+            line.get("year"), line.get("library"),
+        )
+        return JSONResponse({"ok": True, "queued": {"id": item_id, "rating_key": req.rating_key,
+                                                    "gesture": req.gesture}}, status_code=202)
+
+    @app.post("/api/repair/action")
+    def api_repair_action(req: RepairActionRequest) -> JSONResponse:
+        return _enqueue_repair_action(req)
+
+    @app.post("/api/repair/queue/add")
+    def api_repair_queue_add(req: RepairActionRequest) -> JSONResponse:
+        return _enqueue_repair_action(req)
+
+    @app.post("/api/repair/queue/remove")
+    def api_repair_queue_remove(req: QueueRemoveRequest) -> JSONResponse:
+        ok, message = remove_repair_queue_item(config.state_dir, req.id)
+        if not ok:
+            code = 404 if "introuvable" in message else 409
+            return JSONResponse({"ok": False, "error": message}, status_code=code)
+        return JSONResponse({"ok": True, "message": message,
+                             "queue": get_repair_queue(config.state_dir)},
+                            headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/repair/queue")
+    def api_repair_queue() -> JSONResponse:
+        return JSONResponse(get_repair_queue(config.state_dir), headers={"Cache-Control": "no-store"})
 
     @app.post("/api/repair/renames/prepare")
     def api_repair_renames_prepare() -> JSONResponse:

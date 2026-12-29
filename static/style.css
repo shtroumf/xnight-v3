@@ -289,6 +289,19 @@ main { padding: 1.1rem 1.4rem 2rem; max-width: 1480px; margin: 0 auto; }
 .action-legend-body { margin-top: .75rem; }
 .action-legend .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: rgba(0,0,0,.18); margin-top: .6rem; }
 
+.queue-list { display: flex; flex-direction: column; gap: .45rem; }
+.queue-item { display: flex; align-items: flex-start; gap: .6rem; border: 1px solid var(--border); border-radius: 10px; padding: .5rem .65rem; background: var(--panel-2); }
+.queue-item.running { border-left: 3px solid var(--working); }
+.queue-item.pending { border-left: 3px solid var(--waiting); }
+.queue-item.success { border-left: 3px solid var(--ok); }
+.queue-item.failed { border-left: 3px solid var(--error); }
+.queue-item .badge { flex: 0 0 auto; }
+.queue-main { flex: 1 1 auto; min-width: 0; font-size: .88rem; word-break: break-word; }
+.queue-side { flex: 0 0 auto; font-size: .78rem; text-align: right; }
+.queue-msg { color: var(--muted); font-size: .8rem; margin-top: .15rem; }
+.queue-remove-btn { padding: .25rem .6rem; font-size: .78rem; }
+#repair-queue-card .subhead { margin: .8rem 0 .4rem; }
+
 .repair-toolbar { display: flex; flex-direction: column; gap: .5rem; margin: .8rem 0 .2rem; padding: .7rem .8rem; border: 1px solid var(--border); border-radius: 10px; background: rgba(0,0,0,.15); }
 .toolbar-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem .8rem; }
 .toolbar-field { display: flex; flex-direction: column; gap: .2rem; font-size: .74rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }

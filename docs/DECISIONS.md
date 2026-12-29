@@ -43,6 +43,7 @@ Date de synthèse : 2026-12-26. Source : échanges de cadrage (mode PLAN) avec l
 - Deux temps : « Inspecter » compare aux libellés déclarés du catalogue ; au clic d'un geste, le flux panel choisi est mesuré réellement sous verrou.
 - Gestes : **greffer** l'élément gagnant ; **assembler des morceaux épars** (pistes de déclinaisons différentes combinées en un MKV propre) ; **renommer / réétiqueter** : renommage au format `Nom original (année)` sur geste dédié avec **aperçu avant validation** et **film pilote** ; réétiquetage des langues internes **avec écoute de confirmation**.
 - `delme/remplaces/` avant remplacement ; original restauré si échec ; revérification après correction. `.avi` listés « non traités ». Pas de dialogue de confirmation pour les réparations (le verrou s'applique).
+- **File d'attente des gestes** : chaque clic sur un geste l'ajoute à une file FIFO persistée (SQLite `repair_queue`), traitée un geste à la fois par un worker unique ; un doublon actif (même film, même geste) est refusé. La file est visible dans l'onglet **Acquisition** (en cours, en attente numérotée avec retrait possible, historique récent) pour juger de la charge et retirer un geste en attente (un geste en cours n'est pas annulable).
 
 ## Alerte IP publique
 
