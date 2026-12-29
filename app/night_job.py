@@ -23,9 +23,11 @@ from .mux import (MAX_RESIDUAL_MS, MuxError, compute_sync_shifts_from_output, me
                   output_residuals, probe_media, select_tracks, verify_language_file,
                   verify_output_structure)
 from .night_store import create_night_run, get_night_run, update_night_run
-from .night_utils import move_failed_artifacts, publish_atomic, publish_filename
+from .night_utils import (choose_release_title, move_failed_artifacts, publish_atomic,
+                          publish_filename)
 from .panel_client import PanelClient
 from .plex import PlexClient
+from .tmdb import TmdbClient
 
 log = logging.getLogger(__name__)
 
@@ -123,7 +125,6 @@ def run_night_job(config: Config, night_date: str, entry: dict | None = None,
     steps = work["steps"]
     title = str(entry.get("title") or "?") + " (" + str(entry.get("year") or "?") + ")"
     year = entry.get("year")
-    orig_title = entry.get("original_title") or entry.get("title")
     sid = str(entry.get("stream_id"))
     state_dir = state
     _reset_modules(state_dir)
@@ -136,8 +137,20 @@ def run_night_job(config: Config, night_date: str, entry: dict | None = None,
         work["step"] = step
         update_night_run(state_dir, night_date, step=step, work=work)
 
+    english_title = entry.get("english_title")
+    if (str(entry.get("original_language") or "").strip().lower() not in ("en", "fr")
+            and not english_title and entry.get("tmdb_id") and config.tmdb_api_key):
+        try:
+            details = TmdbClient(config.tmdb_api_key, state_dir).movie_details(int(entry["tmdb_id"]), "en-US")
+            if details:
+                english_title = details.get("title")
+        except Exception:
+            english_title = None
+    release_title = choose_release_title(
+        entry.get("original_title") or entry.get("title"), entry.get("original_language"),
+        english_title, entry.get("title"), entry.get("title"))
     dest_dir = Path(config.plex_anime_dir if entry.get("destination") == "anime" else config.plex_movies_dir)
-    dest_file = dest_dir / publish_filename(entry.get("original_title"), entry.get("title"), entry.get("year"))
+    dest_file = dest_dir / publish_filename(release_title, entry.get("title"), entry.get("year"))
     if steps.get("merge") and not Path(work.get("merged_path") or "").exists() and dest_file.exists() and not steps.get("publish"):
         work["published_path"] = str(dest_file)
         steps["publish"] = utc_now()
@@ -233,7 +246,7 @@ def run_night_job(config: Config, night_date: str, entry: dict | None = None,
                 for attempt in range(2):
                     kwargs = {"sync_shifts_ms": shifts} if shifts else {}
                     merge_tracks(work["source_path"], merged, sel,
-                                 title=str(orig_title) + " (" + str(year) + ")",
+                                 title=str(release_title) + " (" + str(year) + ")",
                                  original_language=entry.get("original_language"), **kwargs)
                     res = output_residuals(probe_media(merged))
                     max_res = res.get("max_residual_ms")
@@ -269,7 +282,7 @@ def run_night_job(config: Config, night_date: str, entry: dict | None = None,
             raise NightFailure(str(exc), "merge" if "merge" not in steps else "verify", "synchro_fusion")
         if "publish" not in steps:
             _status(state_dir, "publication", "working", "Publication — " + title)
-            fname = publish_filename(entry.get("original_title"), entry.get("title"), entry.get("year"))
+            fname = publish_filename(release_title, entry.get("title"), entry.get("year"))
             try:
                 dest = publish_atomic(merged, dest_dir, fname)
             except Exception as exc:

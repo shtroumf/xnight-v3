@@ -2,7 +2,23 @@ from pathlib import Path
 
 import pytest
 
-from app.night_utils import move_failed_artifacts, publish_atomic, publish_filename, safe_filename
+from app.night_utils import (choose_release_title, move_failed_artifacts, publish_atomic,
+                             publish_filename, safe_filename)
+
+
+def test_choose_release_title_rules():
+    korean = "오늘 밤, 세계에서 이 사랑이 사라진다 해도"
+    assert choose_release_title(korean, "ko", "Even If This Love Disappears Tonight",
+                                "Ce soir-là", "fallback") == "Even If This Love Disappears Tonight"
+    assert choose_release_title("El laberinto del fauno", "es", "Pan's Labyrinth",
+                                "Le Labyrinthe de Pan", "fallback") == "Pan's Labyrinth"
+    assert choose_release_title(korean, "ja", "", "Le Voyage de Chihiro",
+                                "fallback") == "Le Voyage de Chihiro"
+    assert choose_release_title("The Godfather", "en", "The Godfather",
+                                "Le Parrain", "fallback") == "The Godfather"
+    assert choose_release_title("Le Fabuleux Destin d'Amélie Poulain", "fr", "Amélie",
+                                "Le Fabuleux Destin d'Amélie Poulain", "fallback") == "Le Fabuleux Destin d'Amélie Poulain"
+    assert choose_release_title(korean, "ko", "", "", "Fallback") == "Fallback"
 
 
 def test_filenames_and_atomic_publish(tmp_path: Path):

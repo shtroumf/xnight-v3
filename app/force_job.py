@@ -43,8 +43,18 @@ def build_force_entry(config: Config, stream_id: str, tmdb: TmdbClient | None = 
         destination = "anime" if "ANIME" in str(row.get("category_name") or "").upper() else "movies"
         original_language = None
         tmdb_id = None
+    english_title = None
+    if (tmdb_id and str(original_language or "").strip().lower() not in ("en", "fr")
+            and getattr(tmdb, "movie_details", None)):
+        try:
+            en = tmdb.movie_details(int(tmdb_id), "en-US")
+            if en:
+                english_title = en.get("title")
+        except Exception:
+            english_title = None
     return {
-        "tmdb_id": tmdb_id, "title": title, "original_title": original_title, "year": year,
+        "tmdb_id": tmdb_id, "title": title, "original_title": original_title,
+        "english_title": english_title, "year": year,
         "destination": destination, "original_language": original_language,
         "stream_id": sid, "stream_name": row.get("name") or row.get("name"),
         "quality_label": row.get("quality_hint"), "quality_class": "FHD" if row.get("quality_rank") == 0 else "HD",

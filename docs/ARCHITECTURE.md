@@ -74,7 +74,7 @@ Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catal
 - `app/plex_library.py` : sections Movies/Anime, liste `/library/sections/{key}/all`, détail `/library/metadata/{id}?includeStreams=1&includeGuids=1` (cache SQLite), résolution des chemins Plex `/mnt/unraid/Videos/<section>/...` vers `/media/movies` ou `/media/anime`.
 - `app/repair_inspect.py` : matching catalogue par titre normalisé/année ±1, évaluation des cas et signaux, sauvegarde des lignes.
 - `app/repair_actions.py` : gestes exécutés en tâche de fond unique (verrou applicatif), sous verrou panel ; assemblage ffmpeg multi-entrées sans réencodage, 2e passe `-itsoffset` si résidu > 20 ms, vérification (structure + écoute pour l'audio français), remplacement avec sauvegarde `delme/remplaces/`.
-- `app/repair_rename.py` : propositions de renommage via TMDB (titre original latin sinon anglais international), application film par film ou globale, jamais d'écrasement.
+- `app/repair_rename.py` : propositions de renommage via TMDB (règle commune `night_utils.choose_release_title` : titre original si langue anglaise/française, sinon titre anglais TMDB, sinon titre français), application film par film ou globale, jamais d'écrasement.
 - Endpoints : `POST /api/repair/inspect`, `POST /api/repair/action`, `POST /api/repair/renames/prepare`, `POST /api/repair/renames/apply`, `GET /api/repair/renames`.
 
 ### Chaîne de nuit (étape 3)

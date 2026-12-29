@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=10">
+  <link rel="stylesheet" href="/static/style.css?v=11">
 </head>
 <body>
   <header class="topbar">
@@ -218,7 +218,7 @@
               <tr>
                 <td><strong>Préparer les renommages</strong></td>
                 <td>Section « Renommage de la bibliothèque ».</td>
-                <td>Calcule l'aperçu <code>ancien nom → Titre original (année).mkv</code> (à plat dans Movies/ ou Anime/) sans rien déplacer.</td>
+                <td>Calcule l'aperçu <code>ancien nom → Titre (année).mkv</code> (à plat dans Movies/ ou Anime/) sans rien déplacer. Titre choisi : original si sa langue est l'anglais ou le français ; sinon titre anglais TMDB, ou titre français à défaut.</td>
                 <td>À cliquer pour voir les propositions avant de valider quoi que ce soit.</td>
               </tr>
               <tr>
@@ -353,7 +353,7 @@
         <div class="card-head">
           <div>
             <h2>Renommage de la bibliothèque</h2>
-            <p class="muted">Format cible : <code>Titre original (année).mkv</code> à plat dans Movies/ ou Anime/ (titre anglais international si l'original n'est pas en alphabet latin). Aperçu avant validation ; fais d'abord un film pilote et vérifie son historique dans Plex après son scan.</p>
+            <p class="muted">Format cible : <code>Titre (année).mkv</code> à plat dans Movies/ ou Anime/. Le titre est le titre original si la langue originale est l'anglais ou le français ; sinon le titre anglais (TMDB), ou le titre français s'il n'y a pas de titre anglais. Aperçu avant validation ; fais d'abord un film pilote et vérifie son historique dans Plex après son scan.</p>
           </div>
           <button class="btn" id="rename-prepare-btn">Préparer les renommages</button>
         </div>
@@ -378,6 +378,6 @@
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=10"></script>
+  <script src="/static/app.js?v=11"></script>
 </body>
 </html>

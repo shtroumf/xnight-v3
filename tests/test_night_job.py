@@ -112,6 +112,20 @@ def test_night_success_publishes_flat_mkv_and_cleans_work(tmp_path, monkeypatch)
     assert nights[0]["night_date"] == "2026-12-28" and nights[0]["status"] == "success"
 
 
+def test_night_publication_uses_english_title_for_non_en_fr(tmp_path, monkeypatch):
+    cfg = make_cfg(tmp_path); prepare_state(cfg)
+    calls = []; patch_pipeline(monkeypatch, calls)
+    entry = make_entry()
+    entry.update({"title": "Even If This Love Disappears Tonight",
+                  "original_title": "오늘 밤, 세계에서 이 사랑이 사라진다 해도",
+                  "original_language": "ko", "english_title": "Even If This Love Disappears Tonight",
+                  "year": 2025})
+    run = nj.run_night_job(cfg, "2026-12-28", entry, "2026-12-28", client=FakePanel(), plex=FakePlex())
+    assert run["status"] == "success"
+    dest = tmp_path / "Movies" / "Even If This Love Disappears Tonight (2025).mkv"
+    assert dest.exists() and run["published_path"] == str(dest)
+
+
 def test_night_already_in_plex_downloads_nothing(tmp_path, monkeypatch):
     cfg = make_cfg(tmp_path); prepare_state(cfg)
     calls = []; patch_pipeline(monkeypatch, calls)

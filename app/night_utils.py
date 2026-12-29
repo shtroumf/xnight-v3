@@ -19,6 +19,42 @@ def safe_filename(name: str, max_len: int = 180) -> str:
     return s or "film"
 
 
+def is_latin_text(text: str | None) -> bool:
+    return not any(ord(c) > 0x024F for c in str(text or ""))
+
+
+def choose_release_title(original_title: str | None, original_language: str | None,
+                         english_title: str | None = None, french_title: str | None = None,
+                         fallback: str | None = None) -> str:
+    """Titre de fichier standardise.
+
+    - original en anglais ou en francais -> titre original ;
+    - autre langue -> titre anglais s'il existe, sinon titre francais, sinon repli.
+    """
+    ot = (original_title or "").strip()
+    lang = (original_language or "").strip().lower()
+    en = (english_title or "").strip()
+    fr = (french_title or "").strip()
+    fb = (fallback or "").strip()
+    if lang in ("en", "fr"):
+        return ot or fr or fb or en or "film"
+    if not lang and ot and is_latin_text(ot):
+        return ot
+    if en and is_latin_text(en):
+        return en
+    if fr and is_latin_text(fr):
+        return fr
+    if en:
+        return en
+    if fr:
+        return fr
+    if ot and is_latin_text(ot):
+        return ot
+    if fb and is_latin_text(fb):
+        return fb
+    return ot or fb or "film"
+
+
 def publish_filename(original_title: str | None, title: str | None, year: int | None) -> str:
     base = (original_title or title or "film").strip()
     if year:

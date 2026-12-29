@@ -9,7 +9,8 @@ from pathlib import Path
 
 from .config import Config, redact
 from .db import set_module_status
-from .night_utils import publish_filename, safe_filename
+from .night_utils import (choose_release_title, is_latin_text, publish_filename,
+                          safe_filename)
 from .plex_library import PlexLibraryClient, get_cached_details, resolve_local_path, summarize_item
 from .repair_store import (get_rename_proposals, replace_rename_proposals, update_rename_proposal)
 from .tmdb import TmdbClient
@@ -27,18 +28,14 @@ def _status(config: Config, status: str, activity: str | None = None, progress: 
 
 
 def is_latin(text: str) -> bool:
-    return not any(ord(c) > 0x024F for c in str(text or ""))
+    return is_latin_text(text)
 
 
-def choose_original_title(original_title: str | None, english_title: str | None, fallback: str | None) -> str:
-    ot = (original_title or "").strip()
-    if ot and is_latin(ot):
-        return ot
-    en = (english_title or "").strip()
-    if en:
-        return en
-    fb = (fallback or "").strip()
-    return fb if fb and is_latin(fb) else ot or fb or "film"
+def choose_original_title(original_title: str | None, english_title: str | None, fallback: str | None,
+                          original_language: str | None = None,
+                          french_title: str | None = None) -> str:
+    return choose_release_title(original_title, original_language, english_title,
+                                french_title if french_title is not None else fallback, fallback)
 
 
 def _section_root(config: Config, library: str) -> Path:
@@ -82,13 +79,20 @@ def build_rename_proposals(config: Config, max_workers: int = 6) -> dict:
             old_path = resolve_local_path(summary.get("file_path") or "", lib, config)
             tmdb_id = summary.get("tmdb_id")
             english_title = None
+            original_language = None
             orig_title = summary.get("original_title")
+            french_title = summary.get("title")
             if tmdb_id:
                 en = tmdb.movie_details(int(tmdb_id), "en-US")
                 if en:
                     orig_title = en.get("original_title") or orig_title
                     english_title = en.get("title")
-            chosen = choose_original_title(orig_title, english_title, summary.get("title"))
+                    original_language = en.get("original_language")
+                fr = tmdb.movie_details(int(tmdb_id), "fr-FR")
+                if fr and fr.get("title"):
+                    french_title = fr.get("title")
+            chosen = choose_release_title(orig_title, original_language, english_title,
+                                          french_title, summary.get("title"))
             if not chosen or not is_latin(chosen):
                 skipped += 1
                 continue
