@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=12">
+  <link rel="stylesheet" href="/static/style.css?v=13">
 </head>
 <body>
   <header class="topbar">
@@ -222,9 +222,9 @@
                 <td>À cliquer pour voir les propositions avant de valider quoi que ce soit.</td>
               </tr>
               <tr>
-                <td><strong>Renommer</strong> / <strong>Tout sélectionner</strong> / <strong>Renommer la sélection</strong></td>
-                <td>Après « Préparer les renommages » : coche des films (ou « Tout cocher sur la page », « Tout sélectionner »), puis « Renommer la sélection » ; bouton « Renommer » sur une ligne seule.</td>
-                <td>Déplace les fichiers cochés vers leur nom cible en lot, sans réencodage (contenu intact) ; refuse d'écraser un fichier existant. La sélection persiste entre les pages et les filtres.</td>
+                <td><strong>Renommer</strong> / <strong>Tout sélectionner</strong> / <strong>Renommer la sélection</strong> / <strong>Fusionner les doublons</strong></td>
+                <td>Après « Préparer les renommages » : coche des films (ou « Tout cocher sur la page », « Tout sélectionner ») ; les lignes en échec « doublon — destination existante » sont aussi cochables.</td>
+                <td>« Renommer la sélection » déplace les fichiers proposés vers leur nom cible sans réencodage ; « Fusionner les doublons » combine les deux fichiers d'un doublon en un MKV (meilleure vidéo, meilleures pistes audio par langue, sous-titres, synchronisation vérifiée) et sauvegarde les deux originaux dans <code>delme/remplaces/</code>. Refus explicite si le contenu n'est pas confirmé identique.</td>
                 <td>Fais d'abord un film pilote et vérifie son historique dans Plex après le scan.</td>
               </tr>
             </tbody>
@@ -353,7 +353,7 @@
         <div class="card-head">
           <div>
             <h2>Renommage de la bibliothèque</h2>
-            <p class="muted">Format cible : <code>Titre (année).mkv</code> à plat dans Movies/ ou Anime/. Le titre est le titre original si la langue originale est l'anglais ou le français ; sinon le titre anglais (TMDB), ou le titre français s'il n'y a pas de titre anglais. Aperçu avant validation ; sélectionne ensuite quelques films ou « Tout sélectionner » et lance « Renommer la sélection » en lot. Fais d'abord un film pilote et vérifie son historique dans Plex après son scan.</p>
+            <p class="muted">Format cible : <code>Titre (année).mkv</code> à plat dans Movies/ ou Anime/. Le titre est le titre original si la langue originale est l'anglais ou le français ; sinon le titre anglais (TMDB), ou le titre français s'il n'y a pas de titre anglais. Aperçu avant validation ; sélectionne ensuite quelques films ou « Tout sélectionner » et lance « Renommer la sélection » en lot. Si un doublon existe déjà à la destination, la ligne est marquée « doublon » : « Fusionner les doublons » combine les deux fichiers en un MKV (meilleure vidéo, pistes audio et sous-titres synchronisés) et sauvegarde les originaux dans <code>delme/remplaces/</code> ; « Fusionner les doublons » sur la sélection traite plusieurs doublons d'un coup. Fais d'abord un film pilote et vérifie son historique dans Plex après son scan.</p>
           </div>
           <button class="btn" id="rename-prepare-btn">Préparer les renommages</button>
         </div>
@@ -389,6 +389,7 @@
             <button class="btn" id="rename-select-filtered" type="button">Tout sélectionner</button>
             <button class="btn" id="rename-clear-selection" type="button">Vider la sélection</button>
             <button class="btn primary" id="rename-apply-selected" type="button" disabled>Renommer la sélection</button>
+            <button class="btn" id="rename-merge-selected" type="button" disabled>Fusionner les doublons</button>
             <span class="muted" id="rename-selected-count">0 sélectionné</span>
           </div>
         </div>
@@ -412,6 +413,6 @@
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=12"></script>
+  <script src="/static/app.js?v=13"></script>
 </body>
 </html>

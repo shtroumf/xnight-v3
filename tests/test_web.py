@@ -173,6 +173,9 @@ def test_repair_queue_endpoints(tmp_path):
     assert client.post("/api/repair/queue/remove", json={"id": 9999}).status_code == 404
     assert client.post("/api/repair/renames/apply", json={}).status_code == 400
     assert client.post("/api/repair/renames/apply", json={"rating_keys": []}).status_code == 400
+    assert client.post("/api/repair/renames/merge-duplicates", json={}).status_code == 400
+    prev = client.post("/api/repair/renames/duplicates/preview", json={})
+    assert prev.status_code == 200 and prev.json()["count"] == 0
 
 
 def test_catalogue_projection_endpoint_groups_films(tmp_path: Path):

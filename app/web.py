@@ -41,6 +41,7 @@ from .tmdb import TmdbClient
 from .wishes import add_wish, cancel_wish, list_wishes
 from .repair_actions import ACTIONS as REPAIR_ACTIONS
 from .repair_inspect import run_inspection
+from .repair_duplicates import merge_duplicate_proposals, preview_duplicate_merges
 from .repair_rename import (apply_all_renames, apply_rename, apply_renames,
                             build_rename_proposals)
 from .repair_store import (enqueue_repair_action, find_active_repair_queue_item,
@@ -70,6 +71,11 @@ class QueueRemoveRequest(BaseModel):
 
 class RenameApplyRequest(BaseModel):
     rating_key: str | None = None
+    rating_keys: list[str] | None = None
+    apply_all: bool = False
+
+
+class DuplicateMergeRequest(BaseModel):
     rating_keys: list[str] | None = None
     apply_all: bool = False
 
@@ -284,6 +290,21 @@ def create_app(config: Config) -> FastAPI:
         if not _start_job(apply_rename, config, req.rating_key):
             return JSONResponse({"ok": False, "error": "Une inspection ou une réparation est déjà en cours."}, status_code=409)
         return JSONResponse({"ok": True, "started": True}, status_code=202)
+
+    @app.post("/api/repair/renames/merge-duplicates")
+    def api_repair_merge_duplicates(req: DuplicateMergeRequest) -> JSONResponse:
+        keys = [str(k) for k in (req.rating_keys or []) if str(k or "").strip()]
+        if not req.apply_all and not keys:
+            return JSONResponse({"ok": False, "error": "rating_keys ou apply_all requis"}, status_code=400)
+        if not _start_job(merge_duplicate_proposals, config, keys, req.apply_all):
+            return JSONResponse({"ok": False, "error": "Une inspection ou une réparation est déjà en cours."}, status_code=409)
+        return JSONResponse({"ok": True, "started": True, "count": len(keys)}, status_code=202)
+
+    @app.post("/api/repair/renames/duplicates/preview")
+    def api_repair_duplicates_preview(req: DuplicateMergeRequest) -> JSONResponse:
+        keys = [str(k) for k in (req.rating_keys or []) if str(k or "").strip()]
+        payload = preview_duplicate_merges(config, keys, req.apply_all)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/repair/renames")
     def api_repair_renames() -> JSONResponse:

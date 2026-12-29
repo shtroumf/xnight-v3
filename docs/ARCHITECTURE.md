@@ -75,6 +75,7 @@ Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catal
 - `app/repair_inspect.py` : matching catalogue par titre normalisé/année ±1, évaluation des cas et signaux, sauvegarde des lignes.
 - `app/repair_actions.py` : gestes exécutés en tâche de fond unique (verrou applicatif), sous verrou panel ; assemblage ffmpeg multi-entrées sans réencodage, 2e passe `-itsoffset` si résidu > 20 ms, vérification (structure + écoute pour l'audio français), remplacement avec sauvegarde `delme/remplaces/`.
 - `app/repair_rename.py` : propositions de renommage via TMDB (règle commune `night_utils.choose_release_title` : titre original si langue anglaise/française, sinon titre anglais TMDB, sinon titre français), application film par film ou par lot sélectionné (`rating_keys` via `apply_renames`), jamais d'écrasement.
+- `app/repair_duplicates.py` : fusion des collisions de renommage (doublons) — analyse d'identité (corrélation audio / images / cadence), choix de la meilleure vidéo (3D écarté), combinaison des meilleures pistes audio par langue et des sous-titres, remux MKV synchronisé vérifié, sauvegarde des deux originaux dans `delme/remplaces/` ; endpoints `POST /api/repair/renames/merge-duplicates` et `POST /api/repair/renames/duplicates/preview`.
 - Endpoints : `POST /api/repair/inspect`, `POST /api/repair/action`, `POST /api/repair/renames/prepare`, `POST /api/repair/renames/apply`, `GET /api/repair/renames`.
 
 ### Chaîne de nuit (étape 3)

@@ -568,6 +568,14 @@
     });
   }
 
+  function renameIsCollision(r) {
+    return r.status === "failed" && String(r.message || "").indexOf("existe déjà") !== -1;
+  }
+
+  function renameIsSelectable(r) {
+    return r.status === "proposed" || renameIsCollision(r);
+  }
+
   function renamePageRows() {
     const all = renameFilteredProposals();
     const start = renamePage * renamePageSize;
@@ -583,40 +591,58 @@
     if (renamePage < 0) renamePage = 0;
     const start = renamePage * renamePageSize;
     const rows = filtered.slice(start, start + renamePageSize);
-    const proposedFiltered = filtered.filter((r) => r.status === "proposed");
-    const selectedCount = renameSelected.size;
+    const selectableFiltered = filtered.filter(renameIsSelectable);
+    let selectedProposed = 0;
+    let selectedCollisions = 0;
+    renameAll.forEach((r) => {
+      if (!renameSelected.has(String(r.rating_key))) return;
+      if (r.status === "proposed") selectedProposed += 1;
+      else if (renameIsCollision(r)) selectedCollisions += 1;
+    });
+    const selectedCount = selectedProposed + selectedCollisions;
 
     $("rename-page").textContent = "page " + (total ? renamePage + 1 : 1) + " / " + pages;
     $("rename-prev").disabled = renamePage <= 0;
     $("rename-next").disabled = renamePage >= pages - 1;
     $("rename-list-count").textContent = total
       ? ((start + 1) + "–" + (start + rows.length) + " sur " + total + " proposition(s)") : "0 proposition";
-    $("rename-selected-count").textContent = selectedCount + " sélectionné(s)";
-    $("rename-apply-selected").disabled = renameBusy || !selectedCount;
-    $("rename-apply-selected").textContent = renameBusy ? "Renommage en cours…"
-      : ("Renommer la sélection" + (selectedCount ? " (" + selectedCount + ")" : ""));
-    $("rename-select-filtered").disabled = renameBusy || !proposedFiltered.length;
-    $("rename-select-filtered").textContent = "Tout sélectionner (" + proposedFiltered.length + ")";
+    $("rename-selected-count").textContent = selectedCount + " sélectionné(s) — " +
+      selectedProposed + " à renommer, " + selectedCollisions + " doublon(s)";
+    $("rename-apply-selected").disabled = renameBusy || !selectedProposed;
+    $("rename-apply-selected").textContent = renameBusy ? "Traitement en cours…"
+      : ("Renommer la sélection" + (selectedProposed ? " (" + selectedProposed + ")" : ""));
+    $("rename-merge-selected").disabled = renameBusy || !selectedCollisions;
+    $("rename-merge-selected").textContent = "Fusionner les doublons" +
+      (selectedCollisions ? " (" + selectedCollisions + ")" : "");
+    $("rename-select-filtered").disabled = renameBusy || !selectableFiltered.length;
+    $("rename-select-filtered").textContent = "Tout sélectionner (" + selectableFiltered.length + ")";
     $("rename-clear-selection").disabled = !selectedCount;
 
-    const pageProposed = rows.filter((r) => r.status === "proposed");
-    const pageSelected = pageProposed.filter((r) => renameSelected.has(String(r.rating_key))).length;
+    const pageSelectable = rows.filter(renameIsSelectable);
+    const pageSelected = pageSelectable.filter((r) => renameSelected.has(String(r.rating_key))).length;
     const pageBox = $("rename-select-page");
-    pageBox.disabled = renameBusy || !pageProposed.length;
-    pageBox.checked = pageProposed.length > 0 && pageSelected === pageProposed.length;
-    pageBox.indeterminate = pageSelected > 0 && pageSelected < pageProposed.length;
+    pageBox.disabled = renameBusy || !pageSelectable.length;
+    pageBox.checked = pageSelectable.length > 0 && pageSelected === pageSelectable.length;
+    pageBox.indeterminate = pageSelected > 0 && pageSelected < pageSelectable.length;
 
     if (!total) {
       $("rename-list").innerHTML = '<div class="empty-block" style="margin-top:.6rem">Aucune proposition ne correspond aux filtres.</div>';
       return;
     }
     $("rename-list").innerHTML = rows.map((r) => {
-      const st = r.status === "proposed" ? "" : '<span class="rename-status-' + esc(r.status) + '">' + esc(r.status) + (r.message ? " — " + esc(r.message) : "") + "</span>";
+      const coll = renameIsCollision(r);
+      const st = r.status === "proposed" ? "" : '<span class="rename-status-' + esc(r.status) + '">' +
+        esc(coll ? "doublon — destination existante" : r.status) + (r.message ? " — " + esc(r.message) : "") + "</span>";
       const checked = renameSelected.has(String(r.rating_key)) ? " checked" : "";
-      const check = r.status === "proposed"
+      const check = renameIsSelectable(r)
         ? '<input type="checkbox" class="rename-check" data-rk="' + esc(r.rating_key) + '"' + checked + (renameBusy ? " disabled" : "") + ' aria-label="Sélectionner ' + esc(r.old_name || "") + '">'
         : '<span class="rename-check-empty" aria-hidden="true"></span>';
-      const btn = r.status === "proposed" && !renameBusy ? '<button class="btn rename-apply-btn" data-rk="' + esc(r.rating_key) + '" type="button">Renommer</button>' : "";
+      let btn = "";
+      if (r.status === "proposed" && !renameBusy) {
+        btn = '<button class="btn rename-apply-btn" data-rk="' + esc(r.rating_key) + '" type="button">Renommer</button>';
+      } else if (coll && !renameBusy) {
+        btn = '<button class="btn rename-merge-btn" data-rk="' + esc(r.rating_key) + '" type="button" title="Fusionner les deux fichiers en un MKV (meilleure vidéo, pistes audio et sous-titres)">Fusionner les doublons</button>';
+      }
       return '<div class="rename-item"><div class="rename-names">' + check +
         '<span class="old">' + esc(r.old_name) + '</span> → <span class="new">' + esc(r.new_name) + "</span> " + st +
         '</div><div>' + btn + "</div></div>";
@@ -632,8 +658,8 @@
       if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
       if (seq !== renameFetchSeq) return;
       renameAll = data.proposals || [];
-      const proposedKeys = new Set(renameAll.filter((r) => r.status === "proposed").map((r) => String(r.rating_key)));
-      Array.from(renameSelected).forEach((k) => { if (!proposedKeys.has(k)) renameSelected.delete(k); });
+      const selectableKeys = new Set(renameAll.filter(renameIsSelectable).map((r) => String(r.rating_key)));
+      Array.from(renameSelected).forEach((k) => { if (!selectableKeys.has(k)) renameSelected.delete(k); });
       renderRenameList();
     } catch (err) {
       if (seq !== renameFetchSeq) return;
@@ -932,10 +958,23 @@
   });
   $("rename-list").addEventListener("click", async (ev) => {
     const btn = ev.target.closest(".rename-apply-btn");
-    if (!btn) return;
-    btn.disabled = true;
-    try { await postJson("/api/repair/renames/apply", { rating_key: btn.dataset.rk }); setTimeout(refresh, 400); }
-    catch (err) { reportRepairError("rename-list", err); btn.disabled = false; }
+    if (btn) {
+      btn.disabled = true;
+      try { await postJson("/api/repair/renames/apply", { rating_key: btn.dataset.rk }); setTimeout(refresh, 400); }
+      catch (err) { reportRepairError("rename-list", err); btn.disabled = false; }
+      return;
+    }
+    const mergeBtn = ev.target.closest(".rename-merge-btn");
+    if (mergeBtn) {
+      mergeBtn.disabled = true;
+      try {
+        await postJson("/api/repair/renames/merge-duplicates", { rating_keys: [mergeBtn.dataset.rk] });
+        setTimeout(refresh, 400);
+      } catch (err) {
+        reportRepairError("rename-list", err);
+        mergeBtn.disabled = false;
+      }
+    }
   });
   $("rename-list").addEventListener("change", (ev) => {
     const box = ev.target.closest(".rename-check");
@@ -955,25 +994,39 @@
   $("rename-next").addEventListener("click", () => { renamePage += 1; renderRenameList(); });
   $("rename-select-page").addEventListener("change", () => {
     const checked = $("rename-select-page").checked;
-    renamePageRows().rows.filter((r) => r.status === "proposed").forEach((r) => {
+    renamePageRows().rows.filter(renameIsSelectable).forEach((r) => {
       const key = String(r.rating_key);
       if (checked) renameSelected.add(key); else renameSelected.delete(key);
     });
     renderRenameList();
   });
   $("rename-select-filtered").addEventListener("click", () => {
-    renameFilteredProposals().filter((r) => r.status === "proposed").forEach((r) => {
+    renameFilteredProposals().filter(renameIsSelectable).forEach((r) => {
       renameSelected.add(String(r.rating_key));
     });
     renderRenameList();
   });
   $("rename-clear-selection").addEventListener("click", () => { renameSelected.clear(); renderRenameList(); });
   $("rename-apply-selected").addEventListener("click", async () => {
-    const keys = Array.from(renameSelected);
+    const keys = renameAll.filter((r) => r.status === "proposed" && renameSelected.has(String(r.rating_key)))
+      .map((r) => String(r.rating_key));
     if (!keys.length) return;
     $("rename-apply-selected").disabled = true;
     try {
       await postJson("/api/repair/renames/apply", { rating_keys: keys });
+      setTimeout(refresh, 400);
+    } catch (err) {
+      reportRepairError("rename-list", err);
+      renderRenameList();
+    }
+  });
+  $("rename-merge-selected").addEventListener("click", async () => {
+    const keys = renameAll.filter((r) => renameIsCollision(r) && renameSelected.has(String(r.rating_key)))
+      .map((r) => String(r.rating_key));
+    if (!keys.length) return;
+    $("rename-merge-selected").disabled = true;
+    try {
+      await postJson("/api/repair/renames/merge-duplicates", { rating_keys: keys });
       setTimeout(refresh, 400);
     } catch (err) {
       reportRepairError("rename-list", err);
