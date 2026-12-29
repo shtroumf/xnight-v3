@@ -115,3 +115,34 @@ def test_run_inspection_saves_lines_and_handles_empty_catalog(tmp_path, monkeypa
     assert st["run"]["status"] == "success" and st["run"]["total_items"] == 2 and st["run"]["matched_items"] == 1
     assert len(st["lines"]) == 1 and st["lines"][0]["rating_key"] == "1"
     assert st["counts"]["améliorable"] == 1
+
+
+def test_query_repair_lines_filters_sorts_and_paginates():
+    from app.repair_store import query_repair_lines
+    lines = [
+        {"rating_key": "1", "plex_title": "Les Goonies", "original_title": "The Goonies", "year": 1985,
+         "library": "Movies", "status": "améliorable", "width": 1920, "height": 1080,
+         "bitrate_kbps": 5000, "audio": [{"language": "fr", "channels": 2}],
+         "subtitles": [{"language": "fr"}], "cases": [{"key": "image", "label": "Image supérieure"}],
+         "signals": [], "result_status": None},
+        {"rating_key": "2", "plex_title": "Another Film", "original_title": "Another Film", "year": 2001,
+         "library": "Anime", "status": "signalé", "width": 1280, "height": 720,
+         "bitrate_kbps": 2000, "audio": [{"language": "fr", "channels": 6}, {"language": "en", "channels": 6}],
+         "subtitles": [], "cases": [], "signals": [{"key": "missing_vo", "label": "VO absente"}],
+         "result_status": "failed"},
+    ]
+    allr = query_repair_lines(lines, limit=1)
+    assert allr["all_total"] == 2 and allr["total"] == 2 and len(allr["lines"]) == 1
+    assert query_repair_lines(lines, q="goonies")["lines"][0]["rating_key"] == "1"
+    assert query_repair_lines(lines, q="GOONIES")["total"] == 1
+    assert query_repair_lines(lines, resolution="2160")["total"] == 0
+    assert query_repair_lines(lines, resolution="1080")["lines"][0]["rating_key"] == "1"
+    assert query_repair_lines(lines, audio_min=2)["lines"][0]["rating_key"] == "2"
+    assert query_repair_lines(lines, channels_min=6)["total"] == 1
+    assert query_repair_lines(lines, reason="missing_vo")["lines"][0]["rating_key"] == "2"
+    assert query_repair_lines(lines, result="none")["lines"][0]["rating_key"] == "1"
+    assert query_repair_lines(lines, year_min=2000)["lines"][0]["rating_key"] == "2"
+    assert query_repair_lines(lines, sort="year", direction="desc")["lines"][0]["rating_key"] == "2"
+    assert query_repair_lines(lines, sort="title", direction="asc")["lines"][0]["rating_key"] == "2"
+    page2 = query_repair_lines(lines, limit=1, offset=1)
+    assert page2["offset"] == 1 and len(page2["lines"]) == 1

@@ -42,7 +42,8 @@ from .wishes import add_wish, cancel_wish, list_wishes
 from .repair_actions import ACTIONS as REPAIR_ACTIONS, apply_repair_action
 from .repair_inspect import run_inspection
 from .repair_rename import apply_all_renames, apply_rename, build_rename_proposals
-from .repair_store import (get_rename_proposals, get_repair_line, get_repair_state)
+from .repair_store import (get_rename_proposals, get_repair_line, get_repair_state,
+                           get_repair_summary, query_repair_lines)
 
 log = logging.getLogger(__name__)
 
@@ -117,7 +118,7 @@ def create_app(config: Config) -> FastAPI:
         meta = get_meta(config.state_dir)
         plan_state = get_plan(config.state_dir)
         latest_run = plan_state["runs"][0] if plan_state["runs"] else None
-        repair_state = get_repair_state(config.state_dir, limit=200)
+        repair_state = get_repair_summary(config.state_dir)
         renames = get_rename_proposals(config.state_dir)
         return {
             "now": utc_now(),
@@ -144,9 +145,10 @@ def create_app(config: Config) -> FastAPI:
             "repair": {
                 "available": bool(repair_state["run"]),
                 "last_inspection": repair_state["run"],
-                "lines": repair_state["lines"],
+                "lines": [],
                 "counts": repair_state["counts"],
                 "total_lines": repair_state["total_lines"],
+                "lines_stamp": repair_state["lines_stamp"],
                 "renames": renames[:200],
                 "renames_total": len(renames),
                 "job_running": job_lock.locked(),
@@ -173,6 +175,22 @@ def create_app(config: Config) -> FastAPI:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=404)
         payload = _state_payload()
         payload["ok"] = True
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/repair/lines")
+    def api_repair_lines(q: str = "", status: str = "", reason: str = "", resolution: str = "",
+                         library: str = "", result: str = "", year_min: int | None = None,
+                         year_max: int | None = None, audio_min: int | None = None,
+                         channels_min: int | None = None, subs_min: int | None = None,
+                         sort: str = "status", dir: str = "asc", offset: int = 0,
+                         limit: int = 50) -> JSONResponse:
+        state = get_repair_state(config.state_dir)
+        payload = query_repair_lines(
+            state["lines"], q=q, status=status, reason=reason, resolution=resolution,
+            library=library, result=result, year_min=year_min, year_max=year_max,
+            audio_min=audio_min, channels_min=channels_min, subs_min=subs_min,
+            sort=sort, direction=dir, offset=offset, limit=limit,
+        )
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/repair/inspect")

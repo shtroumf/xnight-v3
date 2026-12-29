@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 
 from .db import connect, utc_now
 
@@ -92,6 +93,166 @@ def get_repair_state(state_dir, limit: int | None = None) -> dict:
     counts = {r["status"]: r["n"] for r in counts_rows}
     return {"run": dict(run) if run else None, "lines": [_parse_line(r) for r in rows],
             "counts": counts, "total_lines": sum(counts.values())}
+
+
+def get_repair_summary(state_dir) -> dict:
+    """Resume leger pour /api/state (sans envoyer les lignes, trop volumineuses)."""
+    with connect(state_dir) as conn:
+        run = conn.execute("SELECT * FROM repair_runs ORDER BY id DESC LIMIT 1").fetchone()
+        counts_rows = conn.execute("SELECT status, COUNT(*) AS n FROM repair_lines GROUP BY status").fetchall()
+        agg = conn.execute(
+            "SELECT COUNT(*) AS n, MAX(result_at) AS max_result_at, "
+            "COALESCE(SUM(LENGTH(COALESCE(result_message,''))),0) AS msg_len, "
+            "COALESCE(SUM(CASE WHEN result_status='running' THEN 1 ELSE 0 END),0) AS n_running, "
+            "COALESCE(SUM(CASE WHEN result_status='success' THEN 1 ELSE 0 END),0) AS n_success, "
+            "COALESCE(SUM(CASE WHEN result_status='failed' THEN 1 ELSE 0 END),0) AS n_failed "
+            "FROM repair_lines"
+        ).fetchone()
+    run_d = dict(run) if run else None
+    total = int(agg["n"] or 0)
+    stamp_parts = [
+        run_d.get("id") if run_d else None,
+        run_d.get("status") if run_d else None,
+        total,
+        agg["max_result_at"],
+        agg["msg_len"],
+        agg["n_running"],
+        agg["n_success"],
+        agg["n_failed"],
+    ]
+    return {"run": run_d, "counts": {r["status"]: r["n"] for r in counts_rows},
+            "total_lines": total, "lines_stamp": "|".join(str(x) for x in stamp_parts)}
+
+
+def _norm_text(value) -> str:
+    text = unicodedata.normalize("NFD", str(value or ""))
+    return "".join(c for c in text if unicodedata.category(c) != "Mn").lower()
+
+
+def _int_or_none(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _video_class(width, height) -> int:
+    w = _int_or_none(width) or 0
+    h = _int_or_none(height) or 0
+    if w >= 3800 or h >= 2000:
+        return 2160
+    if w >= 1900 or h >= 1000:
+        return 1080
+    if h >= 700 or w >= 1250:
+        return 720
+    return 480 if (w or h) else 0
+
+
+def _line_title(ln: dict) -> str:
+    return ln.get("plex_title") or ln.get("original_title") or ""
+
+
+def _line_reasons(ln: dict) -> list[dict]:
+    return list(ln.get("cases") or []) + list(ln.get("signals") or [])
+
+
+def _line_reason_text(ln: dict) -> str:
+    return " · ".join(str(c.get("label") or "") for c in _line_reasons(ln))
+
+
+def _line_max_channels(ln: dict) -> int:
+    return max((_int_or_none(a.get("channels")) or 0 for a in (ln.get("audio") or [])), default=0)
+
+
+_REPAIR_STATUS_RANK = {"améliorable": 0, "signalé": 1, "non traité": 2}
+
+
+def query_repair_lines(lines: list[dict], *, q: str = "", status: str = "", reason: str = "",
+                       resolution: str = "", library: str = "", result: str = "",
+                       year_min: int | None = None, year_max: int | None = None,
+                       audio_min: int | None = None, channels_min: int | None = None,
+                       subs_min: int | None = None, sort: str = "status",
+                       direction: str = "asc", offset: int = 0, limit: int = 50) -> dict:
+    """Filtre, trie et pagine les lignes d'inspection (tout le jeu, pas seulement 200)."""
+    qn = _norm_text(q)
+    filtered: list[dict] = []
+    for ln in lines:
+        if qn:
+            haystack = _norm_text(" ".join(str(x or "") for x in (
+                ln.get("plex_title"), ln.get("original_title"), ln.get("local_path"), ln.get("file_path"))))
+            if qn not in haystack:
+                continue
+        if status and ln.get("status") != status:
+            continue
+        if reason and not any(c.get("key") == reason for c in _line_reasons(ln)):
+            continue
+        if resolution != "" and str(_video_class(ln.get("width"), ln.get("height"))) != str(resolution):
+            continue
+        if library and ln.get("library") != library:
+            continue
+        result_status = ln.get("result_status") or ""
+        if result == "none":
+            if result_status:
+                continue
+        elif result and result_status != result:
+            continue
+        year = _int_or_none(ln.get("year")) or 0
+        if year_min is not None or year_max is not None:
+            if not year:
+                continue
+            if year_min is not None and year < year_min:
+                continue
+            if year_max is not None and year > year_max:
+                continue
+        if audio_min is not None and len(ln.get("audio") or []) < audio_min:
+            continue
+        if channels_min is not None and _line_max_channels(ln) < channels_min:
+            continue
+        if subs_min is not None and len(ln.get("subtitles") or []) < subs_min:
+            continue
+        filtered.append(ln)
+
+    # Tri secondaire stable (titre, annee recente, rating_key), puis tri primaire.
+    filtered.sort(key=lambda ln: (_norm_text(_line_title(ln)), -(_int_or_none(ln.get("year")) or 0),
+                                  str(ln.get("rating_key") or "")))
+
+    def primary(ln: dict):
+        if sort == "title":
+            return _norm_text(_line_title(ln))
+        if sort == "year":
+            return _int_or_none(ln.get("year")) or 0
+        if sort == "library":
+            return _norm_text(ln.get("library") or "")
+        if sort == "status":
+            return _REPAIR_STATUS_RANK.get(ln.get("status") or "", 9)
+        if sort == "reason":
+            return _norm_text(_line_reason_text(ln))
+        if sort == "resolution":
+            return _video_class(ln.get("width"), ln.get("height"))
+        if sort == "bitrate":
+            return _int_or_none(ln.get("bitrate_kbps")) or 0
+        if sort == "audio":
+            return len(ln.get("audio") or [])
+        if sort == "channels":
+            return _line_max_channels(ln)
+        if sort == "subs":
+            return len(ln.get("subtitles") or [])
+        if sort == "result":
+            return _norm_text(ln.get("result_status") or "")
+        return 0
+
+    filtered.sort(key=primary, reverse=(str(direction).lower() == "desc"))
+    try:
+        offset = max(0, int(offset))
+    except (TypeError, ValueError):
+        offset = 0
+    try:
+        limit = max(1, min(int(limit), 500))
+    except (TypeError, ValueError):
+        limit = 50
+    return {"lines": filtered[offset:offset + limit], "total": len(filtered),
+            "all_total": len(lines), "offset": offset, "limit": limit,
+            "sort": sort, "dir": "desc" if str(direction).lower() == "desc" else "asc"}
 
 
 def replace_rename_proposals(state_dir, proposals: list[dict]) -> None:

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=8">
+  <link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
   <header class="topbar">
@@ -321,6 +321,19 @@
             <button class="btn" id="repair-sort-dir" type="button" title="Inverser le sens du tri">▲ Croissant</button>
             <span class="muted" id="repair-filter-count"></span>
           </div>
+          <div class="toolbar-row toolbar-pager">
+            <label class="toolbar-field">Lignes par page
+              <select id="repair-page-size">
+                <option value="25">25</option>
+                <option value="50" selected>50</option>
+                <option value="100">100</option>
+                <option value="200">200</option>
+              </select>
+            </label>
+            <button class="btn" id="repair-prev" type="button">‹ précédent</button>
+            <span class="muted" id="repair-page">page —</span>
+            <button class="btn" id="repair-next" type="button">suivant ›</button>
+          </div>
         </div>
         <div id="repair-lines"></div>
       </section>
@@ -354,6 +367,6 @@
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>
