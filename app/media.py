@@ -229,15 +229,20 @@ def estimate_audio_delay(ref_path: str | Path, ref_audio_index: int, other_path:
                 except Exception:
                     pass
     good = [w for w in windows if w.get("ok") and w.get("confidence", 0) >= 0.20]
-    if not good:
+    min_good = 2 if len(fractions) >= 2 else 1
+    if len(good) < min_good:
         return {"ok": False, "reason": "correlation insuffisante", "delay_s": 0.0,
                 "confidence": 0.0, "windows": windows}
     delays = sorted(float(w["delay_s"]) for w in good)
+    spread = round(max(delays) - min(delays), 4)
+    if spread > 0.15:
+        return {"ok": False, "reason": "decalage incoherent entre fenetres (" + str(spread) + " s)",
+                "delay_s": 0.0, "confidence": 0.0, "spread_s": spread, "windows": windows}
     confs = sorted(float(w["confidence"]) for w in good)
     delay = delays[len(delays) // 2]
     return {"ok": True, "delay_s": round(delay, 4),
             "confidence": round(confs[len(confs) // 2], 4),
-            "spread_s": round(max(delays) - min(delays), 4), "windows": windows}
+            "spread_s": spread, "windows": windows}
 
 
 def to_wav_16k(ffmpeg: str, src: Path, dst: Path) -> None:

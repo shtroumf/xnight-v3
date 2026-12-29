@@ -149,6 +149,62 @@ def test_improve_video_adds_vo_track_and_syncs_french_audio(tmp_path, monkeypatc
     assert orig.read_bytes() == b"grafted"
 
 
+def test_improve_video_pal_fallback_uses_panel_french_audio_and_vo(tmp_path, monkeypatch):
+    cfg = make_cfg(tmp_path)
+    from app.repair_store import save_repair_lines
+    init_db(cfg.state_dir)
+    orig = tmp_path / "Anime" / "Film (1996).mkv"; orig.parent.mkdir(parents=True)
+    orig.write_bytes(b"original")
+    bv = {"stream_id": "100", "ext": "mp4", "quality_label": "HD"}
+    bf = {"stream_id": "200", "ext": "mkv", "quality_label": "HD"}
+    line = {"rating_key": "88", "library": "Anime", "plex_title": "Film", "original_title": "Film",
+            "year": 1996, "tmdb_id": 2, "file_path": "/x", "local_path": str(orig), "container": "mkv",
+            "width": 720, "height": 576, "bitrate_kbps": 1212, "video_codec": "msmpeg4",
+            "audio": [{"language": "fr", "channels": 2}], "subtitles": [],
+            "panel_match": {"best_video": bv, "best_fr": bf, "best_sub": None},
+            "status": "améliorable",
+            "cases": [{"key": "image", "gesture": "improve_video", "label": "x", "candidate": bv}],
+            "signals": []}
+    save_repair_lines(cfg.state_dir, [line])
+    panel = tmp_path / "work" / "panel.mp4"; panel.parent.mkdir(parents=True); panel.write_bytes(b"panel")
+    fr = tmp_path / "work" / "fr.mkv"; fr.write_bytes(b"french")
+    calls = []
+    def fake_dl(config, cand, label, progress=None, ctx=None):
+        calls.append(str(cand["stream_id"]))
+        return {"path": str(fr if cand["stream_id"] == "200" else panel), "stream_id": str(cand["stream_id"]), "cand": cand}
+    monkeypatch.setattr(ra, "_download_candidate", fake_dl)
+
+    def fake_probe(path, ffprobe=None):
+        if str(path) == str(fr):
+            return {"format": {"duration": "4902", "start_time": "0", "bit_rate": "1800000"},
+                    "streams": [{"index": 0, "codec_type": "video", "width": 1280, "height": 720, "start_time": "0"},
+                                {"index": 1, "codec_type": "audio", "tags": {"language": "fra"}, "start_time": "0"}]}
+        if str(path).endswith("panel.mp4"):
+            return {"format": {"duration": "4902", "start_time": "0", "bit_rate": "2429000"},
+                    "streams": [{"index": 0, "codec_type": "video", "width": 1422, "height": 800, "start_time": "0"},
+                                {"index": 1, "codec_type": "audio", "tags": {"language": "und"}, "start_time": "0"}]}
+        return {"format": {"duration": "4692", "start_time": "0", "bit_rate": "1215000"},
+                "streams": [{"index": 0, "codec_type": "video", "width": 720, "height": 576, "start_time": "0"},
+                            {"index": 1, "codec_type": "audio", "tags": {"language": "fre"}, "start_time": "0"}]}
+
+    monkeypatch.setattr(ra, "probe_media", fake_probe)
+    monkeypatch.setattr(ra, "verify_language_file", lambda *a, **k: {"ok": True, "reason": None})
+    monkeypatch.setattr(ra, "_vo_language", lambda *a, **k: "eng")
+    captured = {}
+    def fake_graft(out, entries, title, expected_residuals_ms=None):
+        captured["entries"] = entries; Path(out).write_bytes(b"grafted")
+    monkeypatch.setattr(ra, "graft_remux_synced", fake_graft)
+    monkeypatch.setattr(ra, "verify_output_structure", lambda p, expected_residuals_ms=None: {"ok": True, "reason": None, "residual_ms": {}})
+    res = ra.apply_repair_action(cfg, "88", "improve_video")
+    assert res["ok"] is True
+    assert "cadence differente" in res["message"] and "eng" in res["message"]
+    assert calls == ["100", "200"]
+    audios = [e for e in captured["entries"] if e["type"] == "a"]
+    assert audios[0]["language"] == "fra" and audios[0]["path"] == str(fr) and audios[0]["default"] is True
+    assert audios[1]["language"] == "eng" and audios[1]["path"] == str(panel)
+    assert orig.read_bytes() == b"grafted"
+
+
 def test_apply_action_failure_keeps_original_and_stores_artifacts(tmp_path, monkeypatch):
     cfg = make_cfg(tmp_path); orig = _seed_line(cfg, tmp_path)
     panel = tmp_path / "work" / "panel.mkv"; panel.parent.mkdir(parents=True); panel.write_bytes(b"panel")

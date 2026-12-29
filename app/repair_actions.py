@@ -47,11 +47,41 @@ def _new_tmp_dir(config: Config, rating_key: str) -> Path:
     return d
 
 
+def _find_cached_source(config: Config, sid: str, ext: str) -> Path | None:
+    """Flux panel deja telecharge lors d'un echec precedent (delme/echecs), a reutiliser."""
+    root = Path(config.delme_dir) / "echecs"
+    if not root.exists():
+        return None
+    name = str(sid) + ".source." + str(ext or "mp4")
+    candidates = []
+    try:
+        for p in root.rglob(name):
+            try:
+                if p.is_file() and p.stat().st_size > 1024 * 1024:
+                    candidates.append(p)
+            except OSError:
+                continue
+    except OSError:
+        return None
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+
 def _download_candidate(config: Config, cand: dict, label: str, progress=None, ctx=None) -> dict:
     base = Path(config.work_dir) / "repair" / "downloads"
     base.mkdir(parents=True, exist_ok=True)
-    client = PanelClient(config.panel_base_url, config.panel_stream_user, config.panel_stream_pass)
     sid = str(cand["stream_id"]); ext = cand.get("ext") or "mp4"
+    cached = _find_cached_source(config, sid, ext)
+    if cached is not None:
+        try:
+            size = cached.stat().st_size
+            if progress:
+                progress(size, size, 0.0)
+        except OSError:
+            pass
+        return {"path": str(cached), "stream_id": sid, "cand": cand, "reused": True}
+    client = PanelClient(config.panel_base_url, config.panel_stream_user, config.panel_stream_pass)
     url = client.stream_url(sid, ext)
     gateway = PanelGateway(config.state_dir)
 
@@ -66,7 +96,7 @@ def _download_candidate(config: Config, cand: dict, label: str, progress=None, c
         raise RepairError("téléchargement du flux panel impossible : " + str(exc))
     if ctx is not None:
         ctx.setdefault("paths", []).append(res["path"])
-    return {"path": res["path"], "stream_id": sid, "cand": cand}
+    return {"path": res["path"], "stream_id": sid, "cand": cand, "reused": False}
 
 
 def _audio_lang(stream: dict) -> str | None:
@@ -104,6 +134,50 @@ def _norm_entries(entries: list[dict], preferred_lang: str = "fra") -> list[dict
     if ordered:
         ordered[0]["default"] = True
     return [e for e in others if e["type"] == "v"] + ordered + [e for e in others if e["type"] == "s"]
+
+
+def _compute_expected_residuals(entries: list[dict]) -> dict[str, float]:
+    video = next((e for e in entries if e["type"] == "v"), None)
+    if video is None:
+        return {}
+    vstart = float(video.get("offset_s") or 0.0) + float(video.get("_start") or 0.0)
+    expected: dict[str, float] = {}
+    a_pos = s_pos = 0
+    for e in entries:
+        start = float(e.get("offset_s") or 0.0) + float(e.get("_start") or 0.0)
+        if e["type"] == "a":
+            expected["a:" + str(a_pos)] = round((start - vstart) * 1000.0, 3)
+            a_pos += 1
+        elif e["type"] == "s":
+            expected["s:" + str(s_pos)] = round((start - vstart) * 1000.0, 3)
+            s_pos += 1
+    return expected
+
+
+def _fmt_dur(seconds: float) -> str:
+    total = int(round(float(seconds or 0.0)))
+    h, m = divmod(total // 60, 60)
+    s = total % 60
+    return f"{h}:{m:02d}:{s:02d}"
+
+
+def _verify_and_install(config: Config, line: dict, tmp: Path, entries: list[dict],
+                        label: str) -> dict:
+    entries = _norm_entries(entries, "fra")
+    expected = _compute_expected_residuals(entries)
+    out = tmp / (str(line["rating_key"]) + "_new.mkv")
+    _status(config, "working", "Assemblage — " + label)
+    graft_remux_synced(out, entries, _item_title(line), expected_residuals_ms=expected)
+    _status(config, "working", "Vérification — " + label)
+    chk = verify_output_structure(out, expected_residuals_ms=expected)
+    if not chk.get("ok"):
+        raise RepairError(str(chk.get("reason") or "verification du MKV impossible"))
+    lang_out = verify_language_file(out, probe_media(out), config, tmp / "lang_out")
+    if not lang_out.get("ok"):
+        raise RepairError("langue francaise non confirmee apres assemblage : " + str(lang_out.get("reason")))
+    backup = _replace_existing(config, line, out)
+    return {"backup": str(backup), "sync": chk.get("residual_ms"), "expected": expected,
+            "entries": entries}
 
 
 def _replace_existing(config: Config, line: dict, new_path: str | Path) -> Path:
@@ -323,11 +397,77 @@ def _do_improve_video(config: Config, line: dict, gesture: str, ctx: dict) -> di
     if cur_bitrate and bitrate < cur_bitrate:
         raise RepairError("debit mesure du panel inferieur a ton fichier (" + str(bitrate) + " kb/s contre " + str(cur_bitrate) + " kb/s)")
 
+    dur_p = float((probe.get("format") or {}).get("duration") or 0.0)
+    dur_l = float((ex_probe.get("format") or {}).get("duration") or 0.0)
+    cadence_mismatch = dur_p > 1 and dur_l > 1 and abs(dur_p - dur_l) / dur_p > 0.02
+
+    if cadence_mismatch:
+        # Audio d'origine a une autre cadence/duree (ex. PAL 25 i/s vs 23,976) : impossible a
+        # conserver tel quel sans deriver. On prend la piste francaise du panel si elle existe.
+        bf = (line.get("panel_match") or {}).get("best_fr")
+        if not bf:
+            raise RepairError("audio francais d'origine desynchronise (duree " + _fmt_dur(dur_l) +
+                               " contre " + _fmt_dur(dur_p) + " : cadence differente) et aucun flux francais au panel")
+        _status(config, "working", "Téléchargement — " + label + " (piste française du panel)")
+        fr_dl = _download_candidate(config, bf, label + " — piste française",
+                                    progress=lambda d, t, s: _status(config, "working", "Téléchargement — " + label + " (piste française) : " + fmt_bytes(d), (d / t) if t else None), ctx=ctx)
+        fr_probe = probe_media(fr_dl["path"])
+        fr_groups = classify_streams(fr_probe)
+        if not fr_groups["audio"]:
+            raise RepairError("le flux francais du panel ne contient aucune piste audio")
+        _status(config, "working", "Écoute — " + label)
+        lang = verify_language_file(fr_dl["path"], fr_probe, config, tmp / "lang_panel_fr")
+        if not lang.get("ok"):
+            raise RepairError("langue francaise non prouvee sur le flux francais du panel : " + str(lang.get("reason")))
+        panel_delay_s = 0.0
+        if groups["audio"]:
+            fr_dur = float((fr_probe.get("format") or {}).get("duration") or 0.0)
+            durs = [d for d in (dur_p, fr_dur) if d > 0]
+            sync_info = estimate_audio_delay(dl["path"], 0, fr_dl["path"], 0, tmp / "sync",
+                                             duration_s=min(durs) if durs else 0.0)
+            if (sync_info.get("ok") and sync_info.get("confidence", 0.0) >= 0.20
+                    and sync_info.get("delay_s", 0.0) >= 0.05):
+                panel_delay_s = round(float(sync_info["delay_s"]), 3)
+        entries: list[dict] = [{"path": dl["path"], "type": "v", "type_index": 0,
+                                "_start": _stream_norm_start(probe, "v", 0)}]
+        vo_lang = None
+        if groups["audio"]:
+            vo_lang = _vo_language(config, line, dl["path"], probe, tmp)
+            if vo_lang != "fra":
+                vo = {"path": dl["path"], "type": "a", "type_index": 0, "language": vo_lang,
+                      "title": "Version originale", "default": False,
+                      "_start": _stream_norm_start(probe, "a", 0)}
+                if panel_delay_s:
+                    vo["offset_s"] = panel_delay_s
+                entries.append(vo)
+            else:
+                vo_lang = None
+        if panel_delay_s:
+            entries[0]["offset_s"] = panel_delay_s
+        entries.append({"path": fr_dl["path"], "type": "a", "type_index": 0, "language": "fra",
+                        "title": "Français", "default": True,
+                        "_start": _stream_norm_start(fr_probe, "a", 0)})
+        for idx, st in enumerate(fr_groups["subtitles"]):
+            sl = normalize_lang((st.get("tags") or {}).get("language"))
+            if sl in ("fra", "eng"):
+                entries.append({"path": fr_dl["path"], "type": "s", "type_index": idx,
+                                "language": sl, "_start": _stream_norm_start(fr_probe, "s", idx)})
+        res = _verify_and_install(config, line, tmp, entries, label)
+        msg = ("Image amelioree (" + str(w) + "x" + str(h) + ", " + str(bitrate) + " kb/s), "
+               "piste française du panel utilisee a la place de ton audio d'origine " +
+               "(cadence differente : " + _fmt_dur(dur_l) + " contre " + _fmt_dur(dur_p) + ")")
+        if vo_lang:
+            msg += ", piste " + vo_lang + " ajoutee"
+        if panel_delay_s:
+            msg += ", audio francais resynchronise (" + str(int(round(panel_delay_s * 1000))) + " ms)"
+        msg += " et verifiee."
+        return {"message": msg, "backup": res["backup"], "sync": res["sync"],
+                "vo_language": vo_lang, "sync_delay_ms": round(panel_delay_s * 1000),
+                "french_source": "panel"}
+
     panel_delay_s = 0.0
-    sync_info = None
     if groups["audio"]:
-        durations = [float((pr.get("format") or {}).get("duration") or 0.0) for pr in (probe, ex_probe)]
-        durations = [d for d in durations if d > 0]
+        durations = [d for d in (dur_p, dur_l) if d > 0]
         sync_info = estimate_audio_delay(
             dl["path"], 0, str(local), int(fr_entry["type_index"]), tmp / "sync",
             duration_s=min(durations) if durations else 0.0)
@@ -337,8 +477,8 @@ def _do_improve_video(config: Config, line: dict, gesture: str, ctx: dict) -> di
                 and sync_info.get("delay_s", 0.0) >= 0.05):
             panel_delay_s = round(float(sync_info["delay_s"]), 3)
 
-    entries: list[dict] = [{"path": dl["path"], "type": "v", "type_index": 0,
-                            "_start": _stream_norm_start(probe, "v", 0)}]
+    entries = [{"path": dl["path"], "type": "v", "type_index": 0,
+                "_start": _stream_norm_start(probe, "v", 0)}]
     vo_lang = None
     if groups["audio"]:
         vo_lang = _vo_language(config, line, dl["path"], probe, tmp)
@@ -357,38 +497,14 @@ def _do_improve_video(config: Config, line: dict, gesture: str, ctx: dict) -> di
         e = dict(e)
         e["_start"] = _stream_norm_start(ex_probe, e["type"], int(e.get("type_index") or 0))
         entries.append(e)
-    entries = _norm_entries(entries, "fra")
-    video_off = float(entries[0].get("offset_s") or 0.0) if entries[0]["type"] == "v" else 0.0
-    video_start = video_off + float(entries[0].get("_start") or 0.0) if entries[0]["type"] == "v" else 0.0
-    expected_residuals: dict[str, float] = {}
-    a_pos = s_pos = 0
-    for e in entries:
-        start = float(e.get("offset_s") or 0.0) + float(e.get("_start") or 0.0)
-        if e["type"] == "a":
-            expected_residuals["a:" + str(a_pos)] = round((start - video_start) * 1000.0, 3)
-            a_pos += 1
-        elif e["type"] == "s":
-            expected_residuals["s:" + str(s_pos)] = round((start - video_start) * 1000.0, 3)
-            s_pos += 1
-
-    out = tmp / (rating_key + "_new.mkv")
-    _status(config, "working", "Assemblage — " + label)
-    graft_remux_synced(out, entries, _item_title(line), expected_residuals_ms=expected_residuals)
-    _status(config, "working", "Vérification — " + label)
-    chk = verify_output_structure(out, expected_residuals_ms=expected_residuals)
-    if not chk.get("ok"):
-        raise RepairError(str(chk.get("reason") or "verification du MKV impossible"))
-    lang_out = verify_language_file(out, probe_media(out), config, tmp / "lang_out")
-    if not lang_out.get("ok"):
-        raise RepairError("langue francaise non confirmee apres assemblage : " + str(lang_out.get("reason")))
-    backup = _replace_existing(config, line, out)
+    res = _verify_and_install(config, line, tmp, entries, label)
     msg = "Image amelioree (" + str(w) + "x" + str(h) + ", " + str(bitrate) + " kb/s)"
     if vo_lang:
         msg += ", piste " + vo_lang + " ajoutee"
     if panel_delay_s:
         msg += ", audio francais resynchronise (" + str(int(round(panel_delay_s * 1000))) + " ms)"
     msg += " et verifiee."
-    return {"message": msg, "backup": str(backup), "sync": chk.get("residual_ms"),
+    return {"message": msg, "backup": res["backup"], "sync": res["sync"],
             "vo_language": vo_lang, "sync_delay_ms": round(panel_delay_s * 1000)}
 
 
@@ -498,11 +614,17 @@ def _do_assemble(config: Config, line: dict, gesture: str, ctx: dict) -> dict:
         raise RepairError("aucun flux francais declare pour ce film")
     label = _item_title(line)
     downloads: dict[str, dict] = {}
-    for cand in (bv, bf, bs):
+
+    def get_dl(cand):
         if cand and str(cand["stream_id"]) not in downloads:
             _status(config, "working", "Téléchargement — " + label)
-            downloads[str(cand["stream_id"])] = _download_candidate(config, cand, label, ctx=ctx)
-    fr_dl = downloads[str(bf["stream_id"])]
+            downloads[str(cand["stream_id"])] = _download_candidate(
+                config, cand, label,
+                progress=lambda d, t, s: _status(config, "working", "Téléchargement — " + label + " : " + fmt_bytes(d), (d / t) if t else None),
+                ctx=ctx)
+        return downloads.get(str(cand["stream_id"])) if cand else None
+
+    fr_dl = get_dl(bf)
     fr_probe = probe_media(fr_dl["path"])
     fr_groups = classify_streams(fr_probe)
     if not fr_groups["audio"]:
@@ -511,37 +633,62 @@ def _do_assemble(config: Config, line: dict, gesture: str, ctx: dict) -> dict:
     lang = verify_language_file(fr_dl["path"], fr_probe, config, tmp / "lang_panel")
     if not lang.get("ok"):
         raise RepairError("langue francaise non prouvee sur le flux panel : " + str(lang.get("reason")))
-    video_dl = downloads.get(str((bv or bf)["stream_id"]), fr_dl)
+    video_dl = get_dl(bv) or fr_dl
     vprobe = probe_media(video_dl["path"])
     vgroups = classify_streams(vprobe)
     if not vgroups["video"]:
         raise RepairError("aucune piste video dans le flux choisi")
-    entries = [
-        {"path": video_dl["path"], "type": "v", "type_index": 0},
-        {"path": fr_dl["path"], "type": "a", "type_index": 0, "language": "fra", "title": "Français", "default": True},
-    ]
+    same_stream = (video_dl["path"] == fr_dl["path"] and bv is not None
+                   and str(bv.get("stream_id")) == str(bf.get("stream_id")))
+    panel_delay_s = 0.0
+    if not same_stream and vgroups["audio"]:
+        durations = [float((pr.get("format") or {}).get("duration") or 0.0) for pr in (vprobe, fr_probe)]
+        durations = [d for d in durations if d > 0]
+        sync_info = estimate_audio_delay(video_dl["path"], 0, fr_dl["path"], 0, tmp / "sync",
+                                         duration_s=min(durations) if durations else 0.0)
+        if (sync_info.get("ok") and sync_info.get("confidence", 0.0) >= 0.20
+                and sync_info.get("delay_s", 0.0) >= 0.05):
+            panel_delay_s = round(float(sync_info["delay_s"]), 3)
+
+    entries: list[dict] = [{"path": video_dl["path"], "type": "v", "type_index": 0,
+                            "_start": _stream_norm_start(vprobe, "v", 0)}]
+    vo_lang = None
+    if not same_stream and vgroups["audio"]:
+        vo_lang = _vo_language(config, line, video_dl["path"], vprobe, tmp)
+        if vo_lang != "fra":
+            vo = {"path": video_dl["path"], "type": "a", "type_index": 0, "language": vo_lang,
+                  "title": "Version originale", "default": False,
+                  "_start": _stream_norm_start(vprobe, "a", 0)}
+            if panel_delay_s:
+                vo["offset_s"] = panel_delay_s
+            entries.append(vo)
+        else:
+            vo_lang = None
+    if panel_delay_s:
+        entries[0]["offset_s"] = panel_delay_s
+    entries.append({"path": fr_dl["path"], "type": "a", "type_index": 0, "language": "fra",
+                    "title": "Français", "default": True,
+                    "_start": _stream_norm_start(fr_probe, "a", 0)})
     if bs:
-        sub_dl = downloads.get(str(bs["stream_id"]))
-        if sub_dl and not (sub_dl["path"] == fr_dl["path"] and bs["stream_id"] == bf["stream_id"]):
+        sub_dl = get_dl(bs)
+        if sub_dl and not (sub_dl["path"] == fr_dl["path"] and str(bs["stream_id"]) == str(bf["stream_id"])):
             sub_probe = probe_media(sub_dl["path"])
         else:
             sub_probe = fr_probe
         for idx, st in enumerate(classify_streams(sub_probe)["subtitles"]):
             sl = normalize_lang((st.get("tags") or {}).get("language"))
             if sl in ("fra", "eng"):
-                entries.append({"path": sub_dl["path"] if sub_dl else fr_dl["path"], "type": "s", "type_index": idx, "language": sl})
-    entries = _norm_entries(entries, "fra")
-    out = tmp / (rating_key + "_new.mkv")
-    _status(config, "working", "Assemblage — " + label)
-    _graft_synced(out, entries, label)
-    chk = verify_output_structure(out)
-    if not chk.get("ok"):
-        raise RepairError(str(chk.get("reason") or "verification du MKV impossible"))
-    lang_out = verify_language_file(out, probe_media(out), config, tmp / "lang_out")
-    if not lang_out.get("ok"):
-        raise RepairError("langue francaise non confirmee apres assemblage : " + str(lang_out.get("reason")))
-    backup = _replace_existing(config, line, out)
-    return {"message": "Morceaux assembles et verifies.", "backup": str(backup), "sync": chk.get("residual_ms")}
+                entries.append({"path": sub_dl["path"] if sub_dl else fr_dl["path"],
+                                "type": "s", "type_index": idx, "language": sl,
+                                "_start": _stream_norm_start(sub_probe, "s", idx)})
+    res = _verify_and_install(config, line, tmp, entries, label)
+    msg = "Morceaux assembles et verifies."
+    if vo_lang:
+        msg += " Version originale (" + vo_lang + ") ajoutee."
+    if panel_delay_s:
+        msg += " Audio francais resynchronise (" + str(int(round(panel_delay_s * 1000))) + " ms)."
+    return {"message": msg, "backup": res["backup"], "sync": res["sync"],
+            "vo_language": vo_lang, "sync_delay_ms": round(panel_delay_s * 1000)}
 
 
 ACTIONS = {
