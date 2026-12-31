@@ -6,7 +6,7 @@ import logging
 import uvicorn
 
 from .config import Config
-from .db import init_db
+from .db import init_db, reset_transient_modules
 from .logging_setup import setup_logging
 from .web import create_app
 
@@ -22,6 +22,9 @@ def main() -> None:
         config.web_port,
     )
     init_db(config.state_dir)
+    stale = reset_transient_modules(config.state_dir)
+    if stale:
+        log.warning("%s module(s) resté(s) en travail après l'arrêt précédent : remis à idle", stale)
     from .orchestrator import Orchestrator
 
     orchestrator = Orchestrator(config)

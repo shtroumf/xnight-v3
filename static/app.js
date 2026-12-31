@@ -673,7 +673,44 @@
     }
   }
 
-  function renderRepair(repair) {
+  function renderActivityBanner(state) {
+    const el = $("activity-banner");
+    const txt = $("activity-banner-text");
+    if (!el || !txt) return;
+    const modules = state.modules || [];
+    const active = modules.filter((m) => m.status === "working" || m.status === "waiting");
+    const errors = modules.filter((m) => m.status === "error");
+    const queue = (state.repair || {}).queue || {};
+    const qRunning = (queue.running || []).length;
+    const qPending = (queue.pending || []).length;
+    let mode = "idle";
+    let text = "Prêt — aucun travail en cours.";
+    if (active.length) {
+      const m = active.find((x) => x.status === "working") || active[0];
+      const label = (m.label || m.id) + (m.activity ? " — " + m.activity : "") +
+        (m.progress != null ? " (" + Math.round(m.progress * 100) + " %)" : "");
+      const extra = [];
+      if (active.length > 1) extra.push(active.length + " modules actifs");
+      if (qRunning || qPending) extra.push("file réparations : " + (qRunning ? "1 en cours, " : "") + qPending + " en attente");
+      text = "En cours : " + label + (extra.length ? " · " + extra.join(" · ") : "");
+      mode = m.status === "waiting" ? "waiting" : "busy";
+    } else if (qRunning || qPending) {
+      text = "File de réparations : " + (qRunning ? "1 action en cours, " : "") + qPending + " en attente";
+      mode = "busy";
+    } else if (state.repair && state.repair.job_running) {
+      text = "Une tâche est en cours…";
+      mode = "busy";
+    } else if (errors.length) {
+      const e = errors[0];
+      text = "Échec signalé : " + (e.label || e.id) + (e.activity ? " — " + e.activity : "") +
+        " (détail au survol du module ou dans l'onglet Logs)";
+      mode = "error";
+    }
+    el.dataset.state = mode;
+    txt.textContent = text;
+  }
+
+  function renderRepair(repair, modules) {
     const run = repair.last_inspection;
     const counts = repair.counts || {};
     const total = repair.total_lines || 0;
@@ -706,6 +743,28 @@
     renameBusy = busy;
     const rsum = $("rename-summary");
     const rtoolbar = $("rename-toolbar");
+    const rstatus = $("rename-status");
+    const mods = modules || [];
+    const renameMod = mods.find((m) => m.id === "renommage");
+    const activeMods = mods.filter((m) => m.status === "working" || m.status === "waiting");
+    if (rstatus) {
+      if (busy || activeMods.length) {
+        const m = (renameMod && (renameMod.status === "working" || renameMod.status === "waiting"))
+          ? renameMod : activeMods[0];
+        const label = m ? ((m.label || m.id) + (m.activity ? " — " + m.activity : "") +
+          (m.progress != null ? " (" + Math.round(m.progress * 100) + " %)" : "")) : "Tâche en cours";
+        rstatus.className = "job-status busy";
+        rstatus.textContent = "⏳ " + label + " — les actions de renommage sont désactivées tant que ce travail n'est pas terminé.";
+      } else if (renameMod && renameMod.status === "error") {
+        rstatus.className = "job-status error";
+        rstatus.textContent = "✗ Dernier travail de renommage en échec : " + (renameMod.activity || "") +
+          (renameMod.error_detail ? " — " + String(renameMod.error_detail).split("\n")[0] : "");
+      } else {
+        rstatus.className = "job-status";
+        rstatus.textContent = "✓ Prêt — " + (repair.renames_proposed || 0) + " film(s) à renommer, " +
+          (repair.renames_failed || 0) + " ligne(s) en échec (doublons à fusionner ou refusés).";
+      }
+    }
     const totalRenames = repair.renames_total || 0;
     if (!totalRenames) {
       renameStamp = null;
@@ -785,13 +844,14 @@
     lastState = state;
     renderModules(state.modules || [], state.groups || []);
     renderActivity(state.modules || []);
+    renderActivityBanner(state);
     renderIpAlert(state.ip_alert);
     renderRepairQueue((state.repair || {}).queue || {});
     renderPlan(state.acquisition || {});
     renderNights(state.acquisition || {});
     renderWishes((state.acquisition || {}).wishes || []);
     renderForced(state.acquisition || {});
-    renderRepair(state.repair || {});
+    renderRepair(state.repair || {}, state.modules || []);
     updateCatalogueRefreshFromState(state);
     $("updated-at").textContent = "Mis à jour à " + fmtTime(state.now);
     $("version").textContent = "xnight-v3 " + (state.version || "");

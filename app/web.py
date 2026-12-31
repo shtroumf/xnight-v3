@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
+import time as time_module
 from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -113,14 +113,20 @@ def create_app(config: Config) -> FastAPI:
             return False
         job_name = getattr(fn, "__name__", str(fn))
         def _run():
-            started = time.monotonic()
-            log.info("tâche lancée : %s", job_name)
+            started = None
             try:
-                fn(*args, **kwargs)
+                log.info("tâche lancée : %s", job_name)
+                started = time_module.monotonic()
+                try:
+                    fn(*args, **kwargs)
+                except Exception:
+                    log.exception("tâche %s en échec", job_name)
+                finally:
+                    elapsed = (time_module.monotonic() - started) if started is not None else 0.0
+                    log.info("tâche %s terminée en %.1f s", job_name, elapsed)
             except Exception:
-                log.exception("tâche %s en échec", job_name)
+                log.exception("erreur du lanceur de tâche %s", job_name)
             finally:
-                log.info("tâche %s terminée en %.1f s", job_name, time.monotonic() - started)
                 job_lock.release()
         threading.Thread(target=_run, daemon=True, name="xnight-repair-job").start()
         return True

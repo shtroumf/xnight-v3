@@ -308,6 +308,19 @@ def init_db(state_dir: Path, modules: tuple | list | None = None) -> None:
         conn.commit()
 
 
+def reset_transient_modules(state_dir) -> int:
+    """Au demarrage : remet a idle les modules restes working/waiting d'un processus precedent."""
+    with connect(state_dir) as conn:
+        rows = conn.execute(
+            "SELECT id FROM modules WHERE status IN ('working','waiting')").fetchall()
+        if rows:
+            conn.execute(
+                "UPDATE modules SET status='idle', activity=NULL, progress=NULL, error_detail=NULL, "
+                "updated_at=? WHERE status IN ('working','waiting')", (utc_now(),))
+            conn.commit()
+    return len(rows)
+
+
 def set_module_status(
     state_dir: Path,
     module_id: str,

@@ -178,6 +178,47 @@ def test_repair_queue_endpoints(tmp_path):
     assert prev.status_code == 200 and prev.json()["count"] == 0
 
 
+def test_rename_apply_job_runs_without_leaking_job_lock(tmp_path):
+    import time
+    from app.db import get_modules
+    from app.repair_store import get_rename_proposals, replace_rename_proposals
+    client = make_client(tmp_path)
+    state_dir = tmp_path / "state"
+    init_db(state_dir)
+    movies = tmp_path / "Movies"; movies.mkdir()
+    old = movies / "Ancien (2020).mkv"; old.write_bytes(b"film")
+    new = movies / "Nouveau (2020).mkv"
+    replace_rename_proposals(state_dir, [{
+        "rating_key": "1", "library": "Movies", "old_path": str(old), "new_path": str(new),
+        "old_name": old.name, "new_name": new.name, "original_title": "Nouveau",
+        "year": 2020, "tmdb_id": 1}])
+    r = client.post("/api/repair/renames/apply", json={"rating_key": "1"})
+    assert r.status_code == 202
+    deadline = time.time() + 5.0
+    while time.time() < deadline:
+        st = client.get("/api/state").json()
+        if new.exists() and not st["repair"]["job_running"]:
+            break
+        time.sleep(0.05)
+    st = client.get("/api/state").json()
+    assert new.exists() and not old.exists()
+    assert st["repair"]["job_running"] is False
+    assert get_rename_proposals(state_dir)[0]["status"] == "applied"
+    assert {m["id"]: m for m in get_modules(state_dir)}["renommage"]["status"] == "idle"
+
+
+def test_reset_transient_modules_on_startup(tmp_path):
+    from app.db import get_modules, reset_transient_modules
+    from app.db import set_module_status
+    state = tmp_path / "state"
+    init_db(state)
+    set_module_status(state, "renommage", "working", "Assemblage doublons — Elemental", 0.4)
+    assert reset_transient_modules(state) == 1
+    mod = {m["id"]: m for m in get_modules(state)}["renommage"]
+    assert mod["status"] == "idle" and mod["activity"] is None and mod["progress"] is None
+    assert reset_transient_modules(state) == 0
+
+
 def test_logs_endpoint_returns_newest_first_and_redacts(tmp_path):
     client = make_client(tmp_path)
     log_path = tmp_path / "state" / "logs" / "xnight.log"

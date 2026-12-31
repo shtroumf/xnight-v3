@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=14">
+  <link rel="stylesheet" href="/static/style.css?v=15">
 </head>
 <body>
   <header class="topbar">
@@ -29,6 +29,11 @@
     <button class="tab" id="tab-catalogue" role="tab" aria-selected="false" aria-controls="panel-catalogue" data-tab="catalogue">Catalogue</button>
     <button class="tab" id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs">Logs</button>
   </nav>
+
+  <div id="activity-banner" class="activity-banner" data-state="idle" role="status" aria-live="polite">
+    <span class="activity-dot"></span>
+    <span id="activity-banner-text">Chargement de l'état…</span>
+  </div>
 
   <main>
     <section id="panel-acquisition" class="tab-panel" role="tabpanel" aria-labelledby="tab-acquisition">
@@ -383,6 +388,7 @@
           <button class="btn" id="rename-prepare-btn">Préparer les renommages</button>
         </div>
         <div id="rename-summary" class="muted"></div>
+        <div id="rename-status" class="job-status" role="status" aria-live="polite"></div>
         <div id="rename-toolbar" class="repair-toolbar hidden">
           <div class="toolbar-row">
             <label class="toolbar-field">Nom
@@ -438,6 +444,6 @@
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=14"></script>
+  <script src="/static/app.js?v=15"></script>
 </body>
 </html>

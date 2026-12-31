@@ -289,6 +289,18 @@ main { padding: 1.1rem 1.4rem 2rem; max-width: 1480px; margin: 0 auto; }
 .action-legend-body { margin-top: .75rem; }
 .action-legend .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: rgba(0,0,0,.18); margin-top: .6rem; }
 
+.activity-banner { display: flex; align-items: center; gap: .55rem; margin: .8rem 1.4rem 0; padding: .5rem .8rem; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--muted); font-size: .86rem; }
+.activity-banner .activity-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+.activity-banner[data-state="busy"] { border-color: #7a5b12; background: #2b220f; color: #ffe2a8; }
+.activity-banner[data-state="busy"] .activity-dot { background: var(--working); box-shadow: 0 0 8px var(--working); animation: pulse 1.2s ease-in-out infinite; }
+.activity-banner[data-state="waiting"] { border-color: #31508a; background: #14213a; color: #cfe0ff; }
+.activity-banner[data-state="waiting"] .activity-dot { background: var(--waiting); }
+.activity-banner[data-state="error"] { border-color: #6c2733; background: #2a1218; color: #ffc2cb; }
+.activity-banner[data-state="error"] .activity-dot { background: var(--error); }
+.job-status { margin: .45rem 0 .2rem; padding: .45rem .65rem; border-radius: 8px; border: 1px solid var(--border); background: rgba(0,0,0,.15); font-size: .84rem; color: var(--muted); }
+.job-status.busy { border-color: #7a5b12; color: #ffe2a8; background: #2b220f; }
+.job-status.error { border-color: #6c2733; color: #ffc2cb; background: #2a1218; }
+
 .logs-controls { display: flex; align-items: flex-end; gap: .6rem; flex-wrap: wrap; }
 .log-list { margin-top: .6rem; max-height: 68vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: #090c11; font-family: Consolas, "Cascadia Mono", monospace; font-size: .78rem; line-height: 1.45; }
 .log-line { padding: .12rem .55rem; border-bottom: 1px solid rgba(42, 52, 68, .45); white-space: pre-wrap; word-break: break-word; color: #cdd8e6; }
