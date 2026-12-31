@@ -33,6 +33,11 @@ def latest_in_progress(state_dir) -> dict | None:
     return _row(r)
 
 
+def get_active_run(state_dir) -> dict | None:
+    """Dernière nuit (ou forçage) en cours, pour l'indicateur d'étapes en temps réel."""
+    return latest_in_progress(state_dir)
+
+
 def create_night_run(state_dir, night_date: str, entry: dict | None, week_start: str | None,
                      status: str = "in_progress", step: str = "debut", reason: str | None = None) -> dict:
     now = utc_now()

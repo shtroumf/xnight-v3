@@ -3,89 +3,184 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>xnight-v3</title>
-  <link rel="stylesheet" href="/static/style.css?v=15">
+  <meta name="color-scheme" content="dark">
+  <title>xnight-v3 — console d'acquisition</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2322C55E'/%3E%3Cpath d='M17 14.5A6.5 6.5 0 0 1 9.5 7 6.5 6.5 0 1 0 17 14.5z' fill='%230F172A'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css?v=16">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Aller au contenu principal</a>
+
+  <!-- Sprite d'icônes vectorielles (aucun emoji comme icône) -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 5 14L17 12h4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.9-2.9 2.4-2.6z"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-5-6-5m8 10h8"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8V4z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3zM12 10v4m0 3h.01"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13h4l2 3h4l2-3h4M5 5h14l2 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5l2-8z"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8L4 5z"/></symbol>
+  </svg>
+
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-mark" aria-hidden="true"><svg class="icon"><use href="#i-moon"></use></svg></span>
       <div>
         <h1>xnight<span>-v3</span></h1>
         <p class="subtitle">Acquisition nocturne &amp; reprise de la bibliothèque Plex</p>
       </div>
     </div>
-    <div class="live-chip" id="live-chip" data-mode="paused">
-      <span class="live-dot"></span>
-      <span id="live-text">Connexion…</span>
+    <div class="topbar-actions">
+      <div class="live-chip" id="live-chip" data-mode="paused" role="status" aria-live="polite" aria-atomic="true">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="live-text">Connexion…</span>
+      </div>
+      <button class="btn btn-ghost btn-pause" id="pause-toggle" type="button" aria-pressed="false" title="Mettre en pause ou reprendre le rafraîchissement automatique">
+        <svg class="icon" aria-hidden="true"><use id="pause-toggle-icon" href="#i-pause"></use></svg>
+        <span id="pause-toggle-label">Pause</span>
+      </button>
     </div>
   </header>
 
   <div id="ip-alert" class="alert-banner hidden" role="alert"></div>
 
   <nav class="tabs" role="tablist" aria-label="Sections du dashboard">
-    <button class="tab active" id="tab-acquisition" role="tab" aria-selected="true" aria-controls="panel-acquisition" data-tab="acquisition">Acquisition</button>
-    <button class="tab" id="tab-reprise" role="tab" aria-selected="false" aria-controls="panel-reprise" data-tab="reprise">Reprise Plex</button>
-    <button class="tab" id="tab-catalogue" role="tab" aria-selected="false" aria-controls="panel-catalogue" data-tab="catalogue">Catalogue</button>
-    <button class="tab" id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs">Logs</button>
+    <button class="tab active" id="tab-acquisition" role="tab" aria-selected="true" aria-controls="panel-acquisition" tabindex="0" data-tab="acquisition">
+      <svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg><span>Acquisition</span>
+    </button>
+    <button class="tab" id="tab-reprise" role="tab" aria-selected="false" aria-controls="panel-reprise" tabindex="-1" data-tab="reprise">
+      <svg class="icon" aria-hidden="true"><use href="#i-wrench"></use></svg><span>Reprise Plex</span>
+    </button>
+    <button class="tab" id="tab-catalogue" role="tab" aria-selected="false" aria-controls="panel-catalogue" tabindex="-1" data-tab="catalogue">
+      <svg class="icon" aria-hidden="true"><use href="#i-database"></use></svg><span>Catalogue</span>
+    </button>
+    <button class="tab" id="tab-logs" role="tab" aria-selected="false" aria-controls="panel-logs" tabindex="-1" data-tab="logs">
+      <svg class="icon" aria-hidden="true"><use href="#i-terminal"></use></svg><span>Logs</span>
+    </button>
   </nav>
 
-  <div id="activity-banner" class="activity-banner" data-state="idle" role="status" aria-live="polite">
-    <span class="activity-dot"></span>
+  <div id="activity-banner" class="activity-banner" data-state="idle" role="status" aria-live="polite" aria-atomic="true">
+    <span class="activity-dot" aria-hidden="true"></span>
     <span id="activity-banner-text">Chargement de l'état…</span>
   </div>
 
-  <main>
+  <main id="main-content">
     <section id="panel-acquisition" class="tab-panel" role="tabpanel" aria-labelledby="tab-acquisition">
-      <section class="card schema-card">
+
+      <section class="card live-card" aria-labelledby="live-heading">
         <div class="card-head">
           <div>
-            <h2>Schéma de l'architecture — en direct</h2>
-            <p class="muted">Un carré s'illumine quand son module travaille réellement. Les états viennent de la base d'état, pas du navigateur.</p>
+            <p class="eyebrow">Centre de contrôle</p>
+            <h2 id="live-heading">Ce qui se passe maintenant</h2>
+            <p class="muted">Ce que le processus fait réellement, lu dans la base d'état et le journal — pas une estimation du navigateur.</p>
           </div>
           <div class="updated" id="updated-at">—</div>
         </div>
-        <div id="schema" class="schema" aria-live="polite"></div>
-        <div class="legend">
-          <span class="legend-item"><i class="swatch idle"></i>repos</span>
-          <span class="legend-item"><i class="swatch working"></i>travaille</span>
-          <span class="legend-item"><i class="swatch waiting"></i>en attente</span>
-          <span class="legend-item"><i class="swatch error"></i>échec</span>
+
+        <div id="live-now" class="live-now" data-state="loading">
+          <div class="live-now-row">
+            <div class="live-now-badge" aria-hidden="true" id="live-now-icon"><svg class="icon"><use href="#i-clock"></use></svg></div>
+            <div class="live-now-copy">
+              <div id="live-now-title" class="live-now-title">Chargement de l'état…</div>
+              <div id="live-now-activity" class="live-now-activity">Connexion au serveur…</div>
+              <div id="live-now-progress" class="progress-row hidden">
+                <div class="progress" id="live-now-progressbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progression de l'activité en cours"><i id="live-now-bar"></i></div>
+                <span id="live-now-pct" class="progress-pct">0 %</span>
+              </div>
+              <div class="live-now-meta">
+                <span id="live-now-elapsed" class="live-meta-item" hidden></span>
+                <span id="live-now-extra" class="live-meta-item"></span>
+              </div>
+            </div>
+          </div>
+          <div id="live-pipeline" class="pipeline hidden" aria-label="Étapes du traitement en cours"></div>
+        </div>
+
+        <div id="current-activity" class="live-modules" hidden></div>
+
+        <div class="live-feed-block">
+          <div class="live-feed-head">
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-terminal"></use></svg>Journal en direct</h3>
+            <button type="button" class="btn-link" id="open-logs-btn">Ouvrir tous les logs</button>
+          </div>
+          <ol id="live-feed" class="live-feed" aria-label="Derniers événements du journal"></ol>
         </div>
       </section>
 
-      <section class="card" id="repair-queue-card">
+      <section class="card schema-card">
         <div class="card-head">
           <div>
-            <h2>File d'attente des réparations</h2>
-            <p class="muted">Actions choisies dans l'onglet Reprise Plex : exécutées une par une, dans l'ordre d'ajout. Tu peux retirer une action encore en attente.</p>
+            <p class="eyebrow">Architecture</p>
+            <h2>Schéma de l'architecture — en direct</h2>
+            <p class="muted">Un carré s'illumine quand son module travaille réellement. Les états viennent de la base d'état, pas du navigateur. Survol ou focus clavier pour le détail.</p>
           </div>
-          <span class="badge" id="repair-queue-count">—</span>
         </div>
-        <div id="repair-queue"></div>
+        <div id="schema" class="schema" aria-live="polite"></div>
+        <div class="legend">
+          <span class="legend-item"><i class="swatch idle" aria-hidden="true"></i>repos</span>
+          <span class="legend-item"><i class="swatch working" aria-hidden="true"></i>travaille</span>
+          <span class="legend-item"><i class="swatch waiting" aria-hidden="true"></i>en attente</span>
+          <span class="legend-item"><i class="swatch error" aria-hidden="true"></i>échec</span>
+        </div>
       </section>
 
       <div class="grid-2">
-        <section class="card">
-          <h2>Activité en cours</h2>
-          <div id="current-activity" class="muted">Rien ne tourne en ce moment.</div>
+        <section class="card" id="repair-queue-card">
+          <div class="card-head">
+            <div>
+              <p class="eyebrow">Reprise Plex</p>
+              <h2><svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg> File d'attente des réparations</h2>
+              <p class="muted">Actions choisies dans l'onglet Reprise Plex : exécutées une par une, dans l'ordre d'ajout. Tu peux retirer une action encore en attente.</p>
+            </div>
+            <span class="badge" id="repair-queue-count">—</span>
+          </div>
+          <div id="repair-queue"></div>
         </section>
 
-        <section class="card">
-          <h2>Souhaits</h2>
-          <p class="muted">Un souhait passe en priorité au prochain plan du dimanche (dispense de la note et de l'équilibre, pas des règles dures : 720p mesuré, VF prouvée, synchronisation). Il reste actif et réessayé chaque dimanche jusqu'à ce que tu l'annules.</p>
+        <section class="card" id="wishes-card">
+          <div class="card-head">
+            <div>
+              <p class="eyebrow">Priorités</p>
+              <h2><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg> Souhaits</h2>
+            </div>
+          </div>
+          <details class="help">
+            <summary>Comment fonctionnent les souhaits ?</summary>
+            <p>Un souhait passe en priorité au prochain plan du dimanche (dispense de la note et de l'équilibre, pas des règles dures : 720p mesuré, VF prouvée, synchronisation). Il reste actif et réessayé chaque dimanche jusqu'à ce que tu l'annules.</p>
+          </details>
           <div class="wish-search-row">
-            <input type="text" id="wish-search-input" placeholder="Rechercher un film (titre)…" autocomplete="off">
-            <button class="btn" id="wish-search-btn">Rechercher</button>
+            <label class="sr-only" for="wish-search-input">Rechercher un film sur TMDB</label>
+            <input type="search" id="wish-search-input" placeholder="Rechercher un film (titre)…" autocomplete="off">
+            <button class="btn" id="wish-search-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg> Rechercher</button>
           </div>
           <div id="wish-results"></div>
           <div id="wishes-list"></div>
         </section>
       </div>
 
-      <section class="card">
+      <section class="card" aria-labelledby="plan-heading">
         <div class="card-head">
-          <h2>Prochains jours du plan</h2>
+          <div>
+            <p class="eyebrow">Planification</p>
+            <h2 id="plan-heading"><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg> Prochains jours du plan</h2>
+          </div>
           <div id="plan-meta" class="updated"></div>
         </div>
         <div id="plan" class="empty-block">Le plan de la semaine apparaîtra ici dimanche soir (22:00 → 00:55).</div>
@@ -95,8 +190,13 @@
         </div>
       </section>
 
-      <section class="card">
-        <h2>Dernières nuits et raisons</h2>
+      <section class="card" aria-labelledby="nights-heading">
+        <div class="card-head">
+          <div>
+            <p class="eyebrow">Historique</p>
+            <h2 id="nights-heading"><svg class="icon" aria-hidden="true"><use href="#i-film"></use></svg> Dernières nuits et raisons</h2>
+          </div>
+        </div>
         <div id="last-nights" class="empty-block">Aucune nuit enregistrée pour l'instant.</div>
       </section>
     </section>
@@ -105,13 +205,18 @@
       <section class="card">
         <div class="card-head">
           <div>
-            <h2>Catalogue du panel</h2>
+            <p class="eyebrow">Bibliothèque du panel</p>
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-database"></use></svg> Catalogue du panel</h2>
             <p class="muted" id="catalog-meta">Chargement du catalogue…</p>
-            <p class="muted">Une ligne par film ; chaque déclinaison (<code>qualité langue #id</code>) est un lien direct vers le flux (clic droit : copier l'adresse pour VLC, ou forcer le téléchargement). Le catalogue est rafraîchi par le plan du dimanche ; cette page ne parle jamais au panel, la ligne ne s'ouvre qu'au forçage.</p>
           </div>
-          <button class="btn primary" id="catalog-refresh-btn" type="button">Forcer la mise à jour</button>
+          <button class="btn primary" id="catalog-refresh-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg> <span id="catalog-refresh-label">Forcer la mise à jour</span></button>
         </div>
-        <div id="catalogue-banner" class="banner-warn hidden"></div>
+        <details class="help">
+          <summary>Comment lire le tableau et utiliser les liens ?</summary>
+          <p>Une ligne par film ; chaque déclinaison (<code>qualité langue #id</code>) est un lien direct vers le flux (clic droit : copier l'adresse pour VLC, ou forcer le téléchargement). Le catalogue est rafraîchi par le plan du dimanche ; cette page ne parle jamais au panel, la ligne ne s'ouvre qu'au forçage.</p>
+          <p class="warn-text"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg> Attention : ouvrir un flux prend la ligne du panel avec le même compte que la nuit. Un second flux simultané peut faire bannir le compte — ne pas prévisualiser pendant qu'un travail tourne.</p>
+        </details>
+        <div id="catalogue-banner" class="banner-warn hidden" role="status"></div>
         <div class="catalog-toolbar">
           <label>Lignes par page
             <select id="catalog-taille">
@@ -127,12 +232,12 @@
           <table id="catalog-table" class="catalog-table">
             <thead>
               <tr class="catalog-head">
-                <th data-col="0">Titre</th>
-                <th data-col="1">Année</th>
-                <th data-col="2">Qualités</th>
-                <th data-col="3">Langues</th>
-                <th data-col="4">Déclinaisons</th>
-                <th data-col="5">Bibliothèque</th>
+                <th data-col="0" scope="col">Titre</th>
+                <th data-col="1" scope="col">Année</th>
+                <th data-col="2" scope="col">Qualités</th>
+                <th data-col="3" scope="col">Langues</th>
+                <th data-col="4" scope="col">Déclinaisons</th>
+                <th data-col="5" scope="col">Bibliothèque</th>
               </tr>
               <tr class="catalog-filters">
                 <th><input data-filter="0" type="search" placeholder="filtrer…" aria-label="Filtrer les titres"></th>
@@ -147,17 +252,16 @@
           </table>
         </div>
         <div class="catalog-pager">
-          <button class="btn" id="catalog-prev" type="button">‹ précédent</button>
+          <button class="btn" id="catalog-prev" type="button"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg> précédent</button>
           <span class="muted" id="catalog-page">page —</span>
-          <button class="btn" id="catalog-next" type="button">suivant ›</button>
+          <button class="btn" id="catalog-next" type="button">suivant <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
         </div>
-        <div id="catalog-message" class="muted"></div>
+        <div id="catalog-message" class="muted" role="status" aria-live="polite"></div>
         <div id="forced-runs"></div>
         <div id="catalog-menu" class="ctx-menu hidden" role="menu">
           <button type="button" data-action="copy" role="menuitem">Copier le lien (VLC)</button>
           <button type="button" data-action="force" role="menuitem">Forcer le téléchargement</button>
         </div>
-        <p class="muted">Attention : ouvrir un flux prend la ligne du panel avec le même compte que la nuit. Un second flux simultané peut faire bannir le compte — ne pas prévisualiser pendant qu'un travail tourne.</p>
       </section>
     </section>
 
@@ -165,7 +269,8 @@
       <section class="card">
         <div class="card-head">
           <div>
-            <h2>Journal détaillé (logs)</h2>
+            <p class="eyebrow">Traçabilité</p>
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-terminal"></use></svg> Journal détaillé (logs)</h2>
             <p class="muted" id="logs-meta">Chargement du journal…</p>
           </div>
           <div class="logs-controls">
@@ -177,17 +282,17 @@
                 <option value="2000">2000</option>
               </select>
             </label>
-            <button class="btn" id="logs-refresh-btn" type="button">Rafraîchir</button>
+            <button class="btn" id="logs-refresh-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg> Rafraîchir</button>
           </div>
         </div>
         <p class="muted">Les événements les plus récents sont en haut, les plus vieux en bas. Mise à jour automatique toutes les 3 s quand cet onglet est actif et visible ; le journal est conservé dans <code>STATE_DIR/logs/xnight.log</code> avec rotation (5 × 5 Mo).</p>
-        <div id="logs-list" class="log-list" aria-live="polite"></div>
+        <div id="logs-list" class="log-list" role="log" aria-live="off" tabindex="0" aria-label="Journal applicatif"></div>
       </section>
     </section>
 
     <section id="panel-reprise" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-reprise">
       <details class="card action-legend">
-        <summary><span class="legend-title">Légende des boutons — que faire ?</span><span class="legend-hint">cliquer pour afficher / masquer</span></summary>
+        <summary><span class="legend-title">Légende des boutons — que faire ?</span><span class="legend-hint">cliquer pour afficher / masquer</span><svg class="icon legend-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg></summary>
         <div class="action-legend-body">
         <p class="muted">Chaque bouton d'action modifie un film de ta bibliothèque Plex. Avant tout remplacement, ton fichier d'origine est déplacé dans <code>delme/remplaces/</code> ; en cas d'échec il reste intact et les fichiers temporaires vont dans <code>delme/echecs/</code> avec un <code>explication.txt</code>. Le geste télécharge le flux panel sous verrou unique, le mesure réellement, vérifie la langue française par écoute et la synchronisation (≤ 20 ms) avant de remplacer. Il n'y a pas de dialogue de confirmation : <strong>un clic ajoute le geste à la file d'attente des réparations</strong> (visible dans l'onglet Acquisition), qui les exécute un par un dans l'ordre d'ajout ; tu peux retirer un geste encore en attente depuis cette file.</p>
         <p class="muted"><strong>Badges des lignes :</strong> <span class="legend-badge ameliorable">améliorable</span> = le panel a quelque chose de concret à apporter (image, son, piste ou sous-titres manquants) ; <span class="legend-badge signale">signalé</span> = simple information, pas forcément un défaut, c'est à toi de juger ; <strong>non traité</strong> = fichier <code>.avi</code> ignoré, aucun bouton.</p>
@@ -260,17 +365,18 @@
             </tbody>
           </table>
         </div>
-        <p class="muted">Sous chaque film, la ligne de résultat indique <strong>✓</strong> réussi, <strong>✗</strong> échoué (avec la raison et le dossier <code>delme</code> à consulter) ou <strong>…</strong> en cours.</p>
+        <p class="muted">Sous chaque film, la ligne de résultat indique <strong>réussi</strong>, <strong>échoué</strong> (avec la raison et le dossier <code>delme</code> à consulter) ou <strong>en cours</strong>.</p>
         </div>
       </details>
 
       <section class="card">
         <div class="card-head">
           <div>
-            <h2>Reprise de la bibliothèque Plex</h2>
+            <p class="eyebrow">Inventaire &amp; diagnostic</p>
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg> Reprise de la bibliothèque Plex</h2>
             <p class="muted">« Profiter de la bibliothèque du panel pour améliorer MA bibliothèque Plex. » Rien ne tourne en fond : l'inspection ne démarre que lorsque tu cliques. Elle compare les métadonnées Plex (Movies + Anime) au catalogue du panel (déclaré) ; la mesure réelle du flux panel a lieu au moment du geste.</p>
           </div>
-          <button class="btn primary" id="inspect-btn">Inspecter</button>
+          <button class="btn primary" id="inspect-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg> Inspecter</button>
         </div>
         <div id="repair-summary" class="empty-block">Aucune inspection pour l'instant.</div>
         <div id="repair-toolbar" class="repair-toolbar hidden">
@@ -341,7 +447,7 @@
             <label class="toolbar-field">Sous-titres ≥
               <input type="number" id="repair-filter-subs-min" min="0" max="20" placeholder="min">
             </label>
-            <button class="btn" id="repair-filter-reset" type="button">Réinitialiser</button>
+            <button class="btn" id="repair-filter-reset" type="button"><svg class="icon" aria-hidden="true"><use href="#i-filter"></use></svg> Réinitialiser</button>
           </div>
           <div class="toolbar-row toolbar-sort">
             <label class="toolbar-field">Trier par
@@ -359,7 +465,7 @@
                 <option value="result">Résultat</option>
               </select>
             </label>
-            <button class="btn" id="repair-sort-dir" type="button" title="Inverser le sens du tri">▲ Croissant</button>
+            <button class="btn" id="repair-sort-dir" type="button" title="Inverser le sens du tri">Croissant</button>
             <span class="muted" id="repair-filter-count"></span>
           </div>
           <div class="toolbar-row toolbar-pager">
@@ -371,9 +477,9 @@
                 <option value="200">200</option>
               </select>
             </label>
-            <button class="btn" id="repair-prev" type="button">‹ précédent</button>
+            <button class="btn" id="repair-prev" type="button"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg> précédent</button>
             <span class="muted" id="repair-page">page —</span>
-            <button class="btn" id="repair-next" type="button">suivant ›</button>
+            <button class="btn" id="repair-next" type="button">suivant <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
           </div>
         </div>
         <div id="repair-lines"></div>
@@ -382,11 +488,15 @@
       <section class="card">
         <div class="card-head">
           <div>
-            <h2>Renommage de la bibliothèque</h2>
-            <p class="muted">Format cible : <code>Titre (année).mkv</code> à plat dans Movies/ ou Anime/. Le titre est le titre original si la langue originale est l'anglais ou le français ; sinon le titre anglais (TMDB), ou le titre français s'il n'y a pas de titre anglais. Aperçu avant validation ; sélectionne ensuite quelques films ou « Tout sélectionner » et lance « Renommer la sélection » en lot. Si un doublon existe déjà à la destination, la ligne est marquée « doublon » : « Fusionner les doublons » combine les deux fichiers en un MKV (meilleure vidéo, pistes audio et sous-titres synchronisés) et sauvegarde les originaux dans <code>delme/remplaces/</code> ; « Fusionner les doublons » sur la sélection traite plusieurs doublons d'un coup. Fais d'abord un film pilote et vérifie son historique dans Plex après son scan.</p>
+            <p class="eyebrow">Nommage</p>
+            <h2><svg class="icon" aria-hidden="true"><use href="#i-film"></use></svg> Renommage de la bibliothèque</h2>
           </div>
-          <button class="btn" id="rename-prepare-btn">Préparer les renommages</button>
+          <button class="btn" id="rename-prepare-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg> Préparer les renommages</button>
         </div>
+        <details class="help">
+          <summary>Règles de nommage, sélection et fusion des doublons</summary>
+          <p>Format cible : <code>Titre (année).mkv</code> à plat dans Movies/ ou Anime/. Le titre est le titre original si la langue originale est l'anglais ou le français ; sinon le titre anglais (TMDB), ou le titre français s'il n'y a pas de titre anglais. Aperçu avant validation ; sélectionne ensuite quelques films ou « Tout sélectionner » et lance « Renommer la sélection » en lot. Si un doublon existe déjà à la destination, la ligne est marquée « doublon » : « Fusionner les doublons » combine les deux fichiers en un MKV (meilleure vidéo, pistes audio et sous-titres synchronisés) et sauvegarde les originaux dans <code>delme/remplaces/</code> ; « Fusionner les doublons » sur la sélection traite plusieurs doublons d'un coup. Fais d'abord un film pilote et vérifie son historique dans Plex après son scan.</p>
+        </details>
         <div id="rename-summary" class="muted"></div>
         <div id="rename-status" class="job-status" role="status" aria-live="polite"></div>
         <div id="rename-toolbar" class="repair-toolbar hidden">
@@ -410,9 +520,9 @@
                 <option value="200">200</option>
               </select>
             </label>
-            <button class="btn" id="rename-prev" type="button">‹ précédent</button>
+            <button class="btn" id="rename-prev" type="button"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg> précédent</button>
             <span class="muted" id="rename-page">page —</span>
-            <button class="btn" id="rename-next" type="button">suivant ›</button>
+            <button class="btn" id="rename-next" type="button">suivant <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
             <span class="muted" id="rename-list-count"></span>
           </div>
           <div class="toolbar-row toolbar-sort">
@@ -439,11 +549,13 @@
     </div>
   </div>
 
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
   <footer class="footer">
     <span>Réseau local uniquement — pas de mot de passe (les liens du catalogue sont privés).</span>
     <span id="version"></span>
   </footer>
 
-  <script src="/static/app.js?v=15"></script>
+  <script src="/static/app.js?v=16"></script>
 </body>
 </html>

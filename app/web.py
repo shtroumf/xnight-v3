@@ -36,7 +36,7 @@ from .force_job import run_forced_download
 from .gateway import PanelGateway
 from .ip_watch import ack_ip_alert, list_ip_events
 from .logs_view import log_file_path, tail_log
-from .night_store import list_recent_forced, list_recent_nights
+from .night_store import get_active_run, list_recent_forced, list_recent_nights
 from .panel_client import PanelClient
 from .plan_store import get_plan, replace_with_spare
 from .tmdb import TmdbClient
@@ -135,6 +135,35 @@ def create_app(config: Config) -> FastAPI:
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
+    def _active_run_payload() -> dict | None:
+        run = get_active_run(config.state_dir)
+        if not run:
+            return None
+        work = run.get("work") or {}
+        steps = work.get("steps") or {}
+        return {
+            "night_date": run.get("night_date"),
+            "title": run.get("title"),
+            "year": run.get("year"),
+            "status": run.get("status"),
+            "step": work.get("step") or run.get("step") or "debut",
+            "steps_done": list(steps.keys()),
+            "started_at": run.get("started_at"),
+            "updated_at": run.get("updated_at"),
+            "forced": str(run.get("night_date") or "").startswith("force-"),
+            "force_language": bool(work.get("force_language")),
+            "source_size": work.get("source_size"),
+        }
+
+    def _activity_events(limit: int = 12) -> list[str]:
+        """Dernières lignes du journal (masquées) pour le flux d'activité en direct."""
+        try:
+            payload = tail_log(log_file_path(config.state_dir), max_lines=limit, max_bytes=65536)
+        except Exception:
+            return []
+        secrets = config.secret_values()
+        return [redact(line, secrets) for line in payload.get("lines", [])]
+
     def _state_payload() -> dict:
         modules = get_modules(config.state_dir)
         secrets = config.secret_values()
@@ -160,10 +189,12 @@ def create_app(config: Config) -> FastAPI:
             "schema_version": meta.get("schema_version"),
             "groups": list(GROUPS),
             "modules": modules,
+            "events": _activity_events(),
             "ip_alert": get_active_ip_alert(config.state_dir),
             "settings": config.public_settings(),
             "acquisition": {
                 "current": None,
+                "active_run": _active_run_payload(),
                 "week_start": plan_state["week_start"],
                 "plan_status": latest_run.get("status") if latest_run else None,
                 "plan_started_at": latest_run.get("started_at") if latest_run else None,

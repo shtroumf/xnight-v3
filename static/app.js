@@ -1,18 +1,44 @@
-/* xnight-v3 — dashboard.
- * Fraîcheur : polling toutes les 3 s, UNIQUEMENT quand l'onglet est visible
- * ET que la fenêtre a le focus. Sinon le polling s'arrête et reprend
- * immédiatement au retour du focus (rafraîchissement instantané).
+/* xnight-v3 — dashboard « console d'opérations ».
+ * Fraîcheur : polling toutes les 3 s quand l'onglet est visible et la fenêtre active,
+ * ralenti (12 s) quand la fenêtre perd le focus, arrêté quand l'onglet est masqué.
+ * Bouton Pause/Reprendre pour figer l'affichage. Les temps écoulés défilent chaque seconde.
  */
 (function () {
   "use strict";
 
   const POLL_MS = 3000;
+  const SLOW_POLL_MS = 12000;
   let pollTimer = null;
   let inflight = false;
   let consecutiveErrors = 0;
+  let lastSuccessAt = 0;
+  let manualPaused = false;
+  let liveMode = "paused";
+  let lastState = null;
 
   const $ = (id) => document.getElementById(id);
   const STATUS_LABELS = { idle: "repos", working: "travaille", waiting: "en attente", error: "échec" };
+  const MODULE_ICONS = {
+    telechargement: "download", synchro_fusion: "layers", verification: "check", publication: "film",
+    reparation: "wrench", renommage: "wrench", inspection_plex: "search", catalogue: "database",
+    tmdb: "search", pre_examen: "search", ecoute_langue: "activity", planificateur: "calendar",
+    plex_search: "search", orchestrateur: "clock", veille_ip: "activity", passerelle_panel: "activity",
+  };
+  const PRIMARY_ORDER = [
+    "telechargement", "reparation", "synchro_fusion", "verification", "publication",
+    "inspection_plex", "renommage", "pre_examen", "ecoute_langue", "tmdb", "catalogue",
+    "planificateur", "plex_search", "veille_ip", "orchestrateur", "passerelle_panel",
+  ];
+  const NIGHT_STAGES = [
+    { key: "plex_check", label: "Plex" },
+    { key: "prepare", label: "Préparation" },
+    { key: "probe", label: "Examen" },
+    { key: "download", label: "Téléchargement" },
+    { key: "analyze", label: "Analyse" },
+    { key: "merge", label: "Fusion" },
+    { key: "verify", label: "Vérification" },
+    { key: "publish", label: "Publication" },
+  ];
 
   function fmtTime(iso) {
     if (!iso) return "—";
@@ -21,20 +47,63 @@
     return d.toLocaleTimeString("fr-FR", { hour12: false });
   }
 
+  function fmtClock(ms) {
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleTimeString("fr-FR", { hour12: false });
+  }
+
+  function fmtDuration(ms) {
+    if (ms == null || !isFinite(ms) || ms < 0) ms = 0;
+    const total = Math.floor(ms / 1000);
+    if (total < 60) return total + " s";
+    const min = Math.floor(total / 60);
+    const sec = total % 60;
+    if (min < 60) return min + " min " + String(sec).padStart(2, "0") + " s";
+    const h = Math.floor(min / 60);
+    const rem = min % 60;
+    if (h < 24) return h + " h " + String(rem).padStart(2, "0") + " min";
+    const days = Math.floor(h / 24);
+    return days + " j " + (h % 24) + " h " + String(rem).padStart(2, "0") + " min";
+  }
+
   function esc(value) {
     return String(value == null ? "" : value)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
-  // --- Onglets ---
+  function icon(name) {
+    return '<svg class="icon" aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
+  }
+
+  function parseLogLine(line) {
+    const raw = String(line == null ? "" : line);
+    const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:[,.]\d+)?\s+(DEBUG|INFO|WARNING|ERROR|CRITICAL)\s+(\S+)\s+[—-]\s+([\s\S]*)$/.exec(raw);
+    if (!m) return { date: "", time: "", level: "info", logger: "", msg: raw };
+    return { date: m[1], time: m[2], level: m[3].toLowerCase(), logger: m[4], msg: m[5] };
+  }
+
+  function showToast(message, kind) {
+    const region = $("toast-region");
+    if (!region) return;
+    const el = document.createElement("div");
+    el.className = "toast " + (kind || "info");
+    el.textContent = message;
+    region.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 4500);
+  }
+
+  // --- Onglets (clavier : flèches, Début, Fin) ---
   let activeTab = "acquisition";
+  function tabButtons() { return Array.prototype.slice.call(document.querySelectorAll(".tab")); }
   function selectTab(name) {
     activeTab = name;
-    document.querySelectorAll(".tab").forEach((btn) => {
+    tabButtons().forEach((btn) => {
       const active = btn.dataset.tab === name;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", active ? "true" : "false");
+      btn.tabIndex = active ? 0 : -1;
     });
     $("panel-acquisition").classList.toggle("hidden", name !== "acquisition");
     $("panel-reprise").classList.toggle("hidden", name !== "reprise");
@@ -50,12 +119,27 @@
       loadLogs();
     }
   }
-  document.querySelectorAll(".tab").forEach((btn) => {
+  tabButtons().forEach((btn, idx, all) => {
     btn.addEventListener("click", () => selectTab(btn.dataset.tab));
+    btn.addEventListener("keydown", (ev) => {
+      let next = -1;
+      if (ev.key === "ArrowRight") next = (idx + 1) % all.length;
+      else if (ev.key === "ArrowLeft") next = (idx - 1 + all.length) % all.length;
+      else if (ev.key === "Home") next = 0;
+      else if (ev.key === "End") next = all.length - 1;
+      if (next >= 0) {
+        ev.preventDefault();
+        all[next].focus();
+        selectTab(all[next].dataset.tab);
+      }
+    });
   });
 
-  // --- Rendu du schéma vivant ---
+  // --- Rendu du schéma vivant (mis à jour en place, focus conservé) ---
   let tooltipModuleId = null;
+  let moduleCache = {};
+  let moduleRefs = {};
+  let schemaBuiltKey = "";
 
   function buildModuleTooltip(m) {
     const status = STATUS_LABELS[m.status] ? m.status : "idle";
@@ -75,6 +159,9 @@
     const now = [];
     if (m.activity) now.push("Activité : " + m.activity);
     if (m.progress != null) now.push("Progression : " + Math.round(m.progress * 100) + " %");
+    if (m.started_at && (status === "working" || status === "waiting")) {
+      now.push("Actif depuis : " + fmtDuration(Date.now() - new Date(m.started_at).getTime()));
+    }
     if (m.updated_at) now.push("Mis à jour : " + fmtTime(m.updated_at));
     if (now.length) {
       html += '<div class="mt-section"><div class="mt-title">En ce moment</div>' +
@@ -136,58 +223,112 @@
     }
   }
 
-  function bindModuleTooltip(tile, m) {
+  function bindModuleTooltip(tile, moduleId) {
     tile.tabIndex = 0;
-    tile.addEventListener("mouseenter", (ev) => showModuleTooltip(m, tile, ev));
-    tile.addEventListener("focus", () => showModuleTooltip(m, tile, null));
+    tile.addEventListener("mouseenter", (ev) => {
+      const m = moduleCache[moduleId];
+      if (m) showModuleTooltip(m, tile, ev);
+    });
+    tile.addEventListener("focus", () => {
+      const m = moduleCache[moduleId];
+      if (m) showModuleTooltip(m, tile, null);
+    });
     tile.addEventListener("mouseleave", hideModuleTooltip);
     tile.addEventListener("blur", hideModuleTooltip);
   }
 
+  function buildModuleTile(m) {
+    const tile = document.createElement("div");
+    tile.dataset.module = m.id;
+    const top = document.createElement("div");
+    top.className = "module-top";
+    const dot = document.createElement("span");
+    dot.className = "module-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.className = "module-label";
+    label.textContent = m.label;
+    const state = document.createElement("span");
+    state.className = "module-state";
+    top.appendChild(dot);
+    top.appendChild(label);
+    top.appendChild(state);
+    const activity = document.createElement("div");
+    activity.className = "module-activity";
+    activity.hidden = true;
+    const progress = document.createElement("div");
+    progress.className = "module-progress";
+    progress.setAttribute("role", "progressbar");
+    progress.setAttribute("aria-valuemin", "0");
+    progress.setAttribute("aria-valuemax", "100");
+    progress.hidden = true;
+    const bar = document.createElement("i");
+    progress.appendChild(bar);
+    tile.appendChild(top);
+    tile.appendChild(activity);
+    tile.appendChild(progress);
+    bindModuleTooltip(tile, m.id);
+    moduleRefs[m.id] = { tile, state, activity, progress, bar };
+    return tile;
+  }
+
   function renderModules(modules, groups) {
-    const openId = tooltipModuleId;
+    moduleCache = {};
+    modules.forEach((m) => { moduleCache[m.id] = m; });
     const root = $("schema");
-    root.innerHTML = "";
-    const byId = {};
-    const tiles = {};
-    groups.forEach((groupName) => {
-      const list = modules.filter((m) => m.group_name === groupName);
-      if (!list.length) return;
-      const group = document.createElement("div");
-      group.className = "schema-group";
-      const title = document.createElement("h3");
-      title.textContent = groupName;
-      group.appendChild(title);
-      list.forEach((m) => {
-        const tile = document.createElement("div");
-        const status = STATUS_LABELS[m.status] ? m.status : "idle";
-        tile.className = "module status-" + status;
-        tile.dataset.module = m.id;
-        tile.dataset.status = status;
-        tile.setAttribute("aria-label", m.label + " — " + (m.activity || STATUS_LABELS[status]) +
-          " (survol ou focus pour le détail)");
-        const progressPct = m.progress == null ? null : Math.round(m.progress * 100);
-        tile.innerHTML =
-          '<div class="module-top"><span class="module-dot"></span>' +
-          '<span class="module-label">' + esc(m.label) + "</span></div>" +
-          (m.activity ? '<div class="module-activity">' + esc(m.activity) + "</div>" : "") +
-          (progressPct != null
-            ? '<div class="module-progress"><i style="width:' + progressPct + '%"></i></div>'
-            : "");
-        bindModuleTooltip(tile, m);
-        byId[m.id] = m;
-        tiles[m.id] = tile;
-        group.appendChild(tile);
+    const key = (groups || []).join("|") + "::" + modules.map((m) => m.id).join(",");
+    if (schemaBuiltKey !== key) {
+      root.innerHTML = "";
+      moduleRefs = {};
+      (groups || []).forEach((groupName) => {
+        const list = modules.filter((m) => m.group_name === groupName);
+        if (!list.length) return;
+        const group = document.createElement("div");
+        group.className = "schema-group";
+        const title = document.createElement("h3");
+        title.textContent = groupName;
+        group.appendChild(title);
+        list.forEach((m) => group.appendChild(buildModuleTile(m)));
+        root.appendChild(group);
       });
-      root.appendChild(group);
+      schemaBuiltKey = key;
+    }
+    modules.forEach((m) => {
+      const ref = moduleRefs[m.id];
+      if (!ref) return;
+      const status = STATUS_LABELS[m.status] ? m.status : "idle";
+      ref.tile.className = "module status-" + status;
+      ref.tile.dataset.status = status;
+      ref.tile.setAttribute("aria-label", m.label + " — " + (m.activity || STATUS_LABELS[status]) +
+        " (survol ou focus pour le détail)");
+      ref.state.textContent = STATUS_LABELS[status];
+      if (m.activity) {
+        ref.activity.textContent = m.activity;
+        ref.activity.hidden = false;
+      } else {
+        ref.activity.textContent = "";
+        ref.activity.hidden = true;
+      }
+      if (m.progress != null) {
+        const pct = Math.round(m.progress * 100);
+        ref.progress.hidden = false;
+        ref.progress.setAttribute("aria-valuenow", String(pct));
+        ref.progress.setAttribute("aria-label", "Progression : " + pct + " %");
+        ref.bar.style.width = pct + "%";
+      } else {
+        ref.progress.hidden = true;
+        ref.bar.style.width = "0%";
+      }
     });
-    if (openId) {
+    if (tooltipModuleId) {
       const tip = $("module-tooltip");
-      if (!tiles[openId] || !tip || tip.classList.contains("hidden")) {
+      const m = moduleCache[tooltipModuleId];
+      const ref = moduleRefs[tooltipModuleId];
+      if (!m || !ref || !tip || tip.classList.contains("hidden")) {
         hideModuleTooltip();
       } else {
         const oldRect = tip.getBoundingClientRect();
-        tip.innerHTML = buildModuleTooltip(byId[openId]);
+        tip.innerHTML = buildModuleTooltip(m);
         const newRect = tip.getBoundingClientRect();
         const margin = 12;
         const x = Math.min(oldRect.left, Math.max(margin, window.innerWidth - newRect.width - margin));
@@ -198,63 +339,274 @@
     }
   }
 
-  function renderActivity(modules) {
-    const working = modules.filter((m) => m.status === "working" || m.status === "waiting" || m.status === "error");
-    const root = $("current-activity");
-    if (!working.length) {
-      root.className = "muted";
-      root.textContent = "Rien ne tourne en ce moment.";
+  // --- Centre de contrôle : état réel en cours ---
+  const LIVE = {
+    now: null, iconUse: null, title: null, activity: null, progress: null,
+    bar: null, pct: null, elapsed: null, extra: null, pipeline: null, modules: null,
+  };
+  function initLiveRefs() {
+    LIVE.now = $("live-now");
+    LIVE.iconUse = document.querySelector("#live-now-icon use");
+    LIVE.title = $("live-now-title");
+    LIVE.activity = $("live-now-activity");
+    LIVE.progress = $("live-now-progress");
+    LIVE.bar = $("live-now-bar");
+    LIVE.progressBar = $("live-now-progressbar");
+    LIVE.pct = $("live-now-pct");
+    LIVE.elapsed = $("live-now-elapsed");
+    LIVE.extra = $("live-now-extra");
+    LIVE.pipeline = $("live-pipeline");
+    LIVE.modules = $("current-activity");
+  }
+  initLiveRefs();
+
+  function pickPrimary(active) {
+    let i;
+    for (i = 0; i < PRIMARY_ORDER.length; i++) {
+      const m = active.find((x) => x.id === PRIMARY_ORDER[i] && x.status === "working");
+      if (m) return m;
+    }
+    for (i = 0; i < PRIMARY_ORDER.length; i++) {
+      const m = active.find((x) => x.id === PRIMARY_ORDER[i]);
+      if (m) return m;
+    }
+    return active[0] || null;
+  }
+
+  function renderLiveNow(state) {
+    if (!LIVE.now) return;
+    const modules = state.modules || [];
+    const active = modules.filter((m) => m.status === "working" || m.status === "waiting");
+    const errors = modules.filter((m) => m.status === "error");
+    const repair = state.repair || {};
+    const queue = repair.queue || {};
+    const qRunning = (queue.running || []).length;
+    const qPending = (queue.pending || []).length;
+    const settings = state.settings || {};
+    let mode = "idle";
+    let iconName = "check";
+    let title = "Tout est prêt — aucun travail en cours";
+    let activity = "Plan du dimanche " + (settings.sunday_start || "22:00") + "–" +
+      (settings.sunday_end || "00:55") + " · nuit quotidienne à " + (settings.night_time || "01:00") + ".";
+    let progress = null;
+    let since = null;
+    const extra = [];
+
+    if (active.length) {
+      const m = pickPrimary(active);
+      mode = m.status === "waiting" ? "waiting" : "busy";
+      iconName = MODULE_ICONS[m.id] || (mode === "waiting" ? "clock" : "activity");
+      title = (m.label || m.id);
+      activity = m.activity || (mode === "waiting" ? "En attente…" : "Travail en cours…");
+      if (m.progress != null) progress = Math.max(0, Math.min(1, Number(m.progress)));
+      if (mode === "busy" && m.started_at) since = m.started_at;
+      if (active.length > 1) extra.push((active.length - 1) + " autre(s) module(s) actif(s)");
+      if (qRunning || qPending) extra.push("File réparations : " + (qRunning ? "1 en cours, " : "") + qPending + " en attente");
+    } else if (qRunning || qPending) {
+      mode = "busy";
+      iconName = "wrench";
+      title = "File de réparations";
+      activity = (qRunning ? "1 action en cours, " : "") + qPending + " en attente";
+      extra.push("Le worker exécute les actions une par une.");
+    } else if (errors.length) {
+      const e = errors[0];
+      mode = "error";
+      iconName = "alert";
+      title = "Échec signalé — " + (e.label || e.id);
+      const detail = String(e.error_detail || e.activity || "Aucun détail enregistré.");
+      activity = detail.split("\n")[0];
+      extra.push("Survolez le module pour le détail et la piste de correction.");
+      if (errors.length > 1) extra.push(errors.length + " modules en échec");
+    } else if (repair.job_running) {
+      mode = "busy";
+      iconName = "activity";
+      title = "Une tâche est en cours…";
+      activity = "Le serveur exécute un travail en arrière-plan.";
+    }
+
+    LIVE.now.dataset.state = mode;
+    if (LIVE.iconUse) LIVE.iconUse.setAttribute("href", "#i-" + iconName);
+    if (LIVE.title.textContent !== title) LIVE.title.textContent = title;
+    if (LIVE.activity.textContent !== activity) LIVE.activity.textContent = activity;
+    if (progress != null) {
+      const pct = Math.round(progress * 100);
+      LIVE.progress.classList.remove("hidden");
+      LIVE.progressBar.setAttribute("aria-valuenow", String(pct));
+      LIVE.bar.style.width = pct + "%";
+      LIVE.pct.textContent = pct + " %";
+    } else {
+      LIVE.progress.classList.add("hidden");
+      LIVE.bar.style.width = "0%";
+      LIVE.progressBar.setAttribute("aria-valuenow", "0");
+      LIVE.pct.textContent = "";
+    }
+    if (since) {
+      LIVE.elapsed.hidden = false;
+      LIVE.elapsed.dataset.since = since;
+      LIVE.elapsed.dataset.prefix = "Actif depuis ";
+      LIVE.elapsed.textContent = "Actif depuis " + fmtDuration(Date.now() - new Date(since).getTime());
+    } else {
+      LIVE.elapsed.hidden = true;
+      LIVE.elapsed.textContent = "";
+      delete LIVE.elapsed.dataset.since;
+    }
+    LIVE.extra.textContent = extra.join(" · ");
+    renderPipeline((state.acquisition || {}).active_run);
+  }
+
+  function renderPipeline(run) {
+    if (!LIVE.pipeline) return;
+    if (!run) {
+      LIVE.pipeline.classList.add("hidden");
+      LIVE.pipeline.innerHTML = "";
       return;
     }
-    root.className = "";
-    root.innerHTML = working.map((m) => {
-      const pct = m.progress == null ? "" : " — " + Math.round(m.progress * 100) + " %";
-      return '<div class="activity-line"><strong>' + esc(m.label) + "</strong> : " +
-        esc(m.activity || STATUS_LABELS[m.status]) + esc(pct) +
-        ' <span class="muted">(' + esc(fmtTime(m.updated_at)) + ")</span></div>";
+    const done = {};
+    (run.steps_done || []).forEach((k) => { done[k] = true; });
+    let currentKey = null;
+    for (let i = 0; i < NIGHT_STAGES.length; i++) {
+      if (!done[NIGHT_STAGES[i].key]) { currentKey = NIGHT_STAGES[i].key; break; }
+    }
+    const doneCount = NIGHT_STAGES.filter((s) => done[s.key]).length;
+    const titleTxt = (run.forced ? "Forçage en cours" : "Nuit en cours") + " — " +
+      (run.title || "?") + (run.year ? " (" + run.year + ")" : "");
+    let html = '<div class="pipeline-head"><span class="pipeline-title">' + esc(titleTxt) + "</span>" +
+      '<span class="pipeline-elapsed"><span class="live-elapsed" data-since="' + esc(run.started_at || "") +
+      '" data-prefix="Depuis "></span> · ' + doneCount + "/" + NIGHT_STAGES.length + " étapes</span></div>" +
+      '<ol class="pipeline-steps">';
+    NIGHT_STAGES.forEach((stage) => {
+      let cls = "todo";
+      let marker = "·";
+      let sr = "";
+      if (done[stage.key]) {
+        cls = "done";
+        marker = icon("check");
+        sr = '<span class="sr-only">terminé : </span>';
+      } else if (stage.key === currentKey) {
+        cls = "current";
+        marker = icon("play");
+        sr = '<span class="sr-only">en cours : </span>';
+      }
+      html += '<li class="pipeline-step ' + cls + '"' + (stage.key === currentKey ? ' aria-current="step"' : "") +
+        '><span class="step-marker" aria-hidden="true">' + marker + "</span>" +
+        "<span>" + sr + esc(stage.label) + "</span></li>";
+    });
+    html += "</ol>";
+    LIVE.pipeline.innerHTML = html;
+    LIVE.pipeline.classList.remove("hidden");
+  }
+
+  function renderActivity(modules) {
+    const root = $("current-activity");
+    if (!root) return;
+    const active = modules.filter((m) => m.status === "working" || m.status === "waiting");
+    const primary = pickPrimary(active);
+    // Le module principal est déjà affiché dans le bandeau « Ce qui se passe maintenant ».
+    const list = modules.filter((m) => (m.status === "working" || m.status === "waiting" || m.status === "error") &&
+      (!primary || m.id !== primary.id || m.status === "error"));
+    if (!list.length) {
+      root.hidden = true;
+      root.innerHTML = "";
+      return;
+    }
+    root.hidden = false;
+    root.innerHTML = list.map((m) => {
+      const pct = m.progress == null ? "" : '<span class="lm-pct">' + Math.round(m.progress * 100) + " %</span>";
+      const elapsed = (m.started_at && (m.status === "working" || m.status === "waiting"))
+        ? '<span class="live-elapsed lm-time" data-since="' + esc(m.started_at) + '"></span>' : "";
+      return '<div class="live-module-row status-' + esc(m.status) + '">' +
+        '<span class="module-dot" aria-hidden="true"></span>' +
+        "<strong>" + esc(m.label || m.id) + "</strong>" +
+        '<span class="lm-activity">' + esc(m.activity || STATUS_LABELS[m.status]) + "</span>" +
+        pct + elapsed + "</div>";
+    }).join("");
+  }
+
+  function renderLiveFeed(lines) {
+    const root = $("live-feed");
+    if (!root) return;
+    const list = (lines || []).slice(0, 10);
+    if (!list.length) {
+      if (root.dataset.key !== "empty") {
+        root.dataset.key = "empty";
+        root.innerHTML = '<li class="feed-empty">Aucun événement récent dans le journal.</li>';
+      }
+      return;
+    }
+    const key = list.join("\n");
+    if (root.dataset.key === key) return;
+    root.dataset.key = key;
+    root.innerHTML = list.map((line) => {
+      const p = parseLogLine(line);
+      const lvl = p.level || "info";
+      return '<li class="feed-item feed-' + esc(lvl) + '">' +
+        '<time class="feed-time">' + esc(p.time || "—") + "</time>" +
+        '<span class="feed-level">' + esc(lvl.toUpperCase()) + "</span>" +
+        '<span class="feed-msg">' + esc(p.msg) + "</span></li>";
     }).join("");
   }
 
   function renderIpAlert(alert) {
     const el = $("ip-alert");
-    if (!alert) { el.classList.add("hidden"); el.innerHTML = ""; return; }
+    if (!el) return;
+    if (!alert) {
+      el.classList.add("hidden");
+      el.innerHTML = "";
+      el.dataset.alertId = "";
+      return;
+    }
+    if (el.dataset.alertId === String(alert.id) && !el.classList.contains("hidden")) return;
+    el.dataset.alertId = String(alert.id);
     el.classList.remove("hidden");
     el.innerHTML =
-      "<span>⚠ L'adresse IP publique a changé : " + esc(alert.old_ip || "?") + " → " +
-      esc(alert.new_ip) + " le " + esc(fmtTime(alert.detected_at)) + ". Les travaux continuent normalement.</span>" +
-      '<button class="btn" id="ip-ack-btn" data-event="' + esc(alert.id) + '">J\'ai vu</button>';
+      '<div class="alert-body">' + icon("alert") + "<span>L'adresse IP publique a changé : " +
+      esc(alert.old_ip || "?") + " → " + esc(alert.new_ip) + " le " + esc(fmtTime(alert.detected_at)) +
+      ". Les travaux continuent normalement.</span></div>" +
+      '<button class="btn" id="ip-ack-btn" type="button" data-event="' + esc(alert.id) + '">J\'ai vu</button>';
   }
 
   const WISH_STATUS = { active: "actif", placed: "planifié", satisfied: "déjà dans Plex", cancelled: "annulé" };
 
+  let wishesCacheKey = "";
   function renderWishes(wishes) {
     const list = wishes || [];
     const root = $("wishes-list");
+    const key = JSON.stringify(list);
+    if (key === wishesCacheKey) return;
+    wishesCacheKey = key;
     if (!list.length) {
       root.innerHTML = '<p class="muted">Aucun souhait pour l\'instant.</p>';
       return;
     }
     root.innerHTML = list.map((w) => {
       const st = WISH_STATUS[w.status] || w.status;
-      const cancel = w.status === "active" ? '<button class="btn wish-cancel-btn" data-id="' + esc(w.id) + '">Annuler le souhait</button>' : "";
+      const cancel = w.status === "active"
+        ? '<button class="btn wish-cancel-btn" type="button" data-id="' + esc(w.id) + '">Annuler le souhait</button>' : "";
       const meta = [w.year, w.vote_average != null ? "TMDB " + Number(w.vote_average).toFixed(1) + "/10" : "", w.last_reason || ""].filter(Boolean).join(" · ");
-      return '<div class="wish-item"><div><strong>' + esc(w.title || "?") + "</strong> <span class=\"badge\">" + esc(st) + '</span><div class="meta">' + esc(meta) + "</div></div>" + cancel + "</div>";
+      return '<div class="wish-item"><div><strong>' + esc(w.title || "?") + '</strong> <span class="badge">' +
+        esc(st) + '</span><div class="meta">' + esc(meta) + "</div></div>" + cancel + "</div>";
     }).join("");
   }
 
+  let forcedCacheKey = "";
   function renderForced(acq) {
     const root = $("forced-runs");
     const list = (acq && acq.forced_runs) || [];
     if (!root) return;
+    const key = JSON.stringify(list);
+    if (key === forcedCacheKey) return;
+    forcedCacheKey = key;
     if (!list.length) { root.innerHTML = ""; return; }
-    root.innerHTML = '<div class="subhead">Derniers forçages</div><div class="nights-list">' + list.map((n) => {
+    root.innerHTML = '<h3 class="subhead">Derniers forçages</h3><div class="nights-list">' + list.map((n) => {
       const lbl = NIGHT_LABELS[n.status] || n.status;
-      return '<div class="night-row status-' + esc(n.status) + '"><div><span class="badge">' + esc(lbl) + "</span> <strong>" +
-        esc(n.title || "?") + (n.year ? " (" + esc(n.year) + ")" : "") + '</strong> <span class="muted">' + esc(fmtTime(n.finished_at || n.started_at)) + "</span></div>" +
+      return '<div class="night-row status-' + esc(n.status) + '"><div><span class="badge">' + esc(lbl) +
+        "</span> <span class=\"night-title-line\">" + esc(n.title || "?") + (n.year ? " (" + esc(n.year) + ")" : "") +
+        '</span> <span class="muted">' + esc(fmtTime(n.finished_at || n.started_at)) + "</span></div>" +
         '<div class="fiche-line">' + esc(n.reason || "") + "</div></div>";
     }).join("") + "</div>";
   }
 
+  const NIGHT_LABELS = { success: "Publié", failed: "Échec", already_present: "Déjà dans Plex", empty: "Nuit vide", in_progress: "En cours" };
   const DAYS_FR = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
   function parseYmd(s) {
@@ -297,6 +649,8 @@
     );
   }
 
+  let planCacheKey = "";
+  const planSelectValues = {};
   function renderPlan(acq) {
     const plan = (acq && acq.plan) || [];
     const spares = (acq && acq.spares) || [];
@@ -306,45 +660,57 @@
     const sparesWrap = $("spares-wrap");
     const sparesRoot = $("spares");
     if (!weekStart) {
-      root.className = "empty-block";
-      root.textContent = "Le plan de la semaine apparaîtra ici dimanche soir (22:00 → 00:55).";
-      meta.textContent = "";
-      sparesWrap.classList.add("hidden");
-      sparesRoot.innerHTML = "";
+      if (planCacheKey !== "empty") {
+        planCacheKey = "empty";
+        root.className = "empty-block";
+        root.textContent = "Le plan de la semaine apparaîtra ici dimanche soir (22:00 → 00:55).";
+        meta.textContent = "";
+        sparesWrap.classList.add("hidden");
+        sparesRoot.innerHTML = "";
+      }
       return;
     }
+    const planKey = JSON.stringify([weekStart, acq.plan_status || "", plan, spares]);
+    if (planKey === planCacheKey) return;
+    planCacheKey = planKey;
     const byDate = {};
     plan.forEach((e) => { byDate[e.day_date] = e; });
     const monday = parseYmd(weekStart);
     meta.dataset.weekStart = weekStart;
     meta.textContent = "Semaine du lundi " + dayLabel(weekStart).date + (acq.plan_status ? " — " + acq.plan_status : "");
     root.className = "plan-grid";
+    const todayStr = ymd(new Date());
     let html = "";
     for (let i = 0; i < 7; i++) {
       const d = addDays(monday, i);
       const ds = ymd(d);
       const lbl = dayLabel(ds);
       const e = byDate[ds];
+      const today = ds === todayStr;
       if (!e) {
-        html += '<div class="day-card empty"><div class="day-head"><span class="day-name">' + lbl.name +
-          '</span><span class="day-date">' + lbl.date + '</span></div><div class="fiche-line">Nuit vide — aucun candidat retenu au plancher / au pré-examen. Aucun téléchargement.</div></div>';
+        html += '<div class="day-card empty' + (today ? " today" : "") + '"><div class="day-head"><span class="day-name">' + lbl.name +
+          '</span><span class="day-date">' + lbl.date + (today ? ' <span class="badge today-tag">aujourd\'hui</span>' : "") +
+          '</span></div><div class="fiche-line">Nuit vide — aucun candidat retenu au plancher / au pré-examen. Aucun téléchargement.</div></div>';
         continue;
       }
       let select = "";
       if (spares.length) {
-        const opts = spares.map((s) => '<option value="' + s.position + '">' + esc(s.title + " (" + s.year + ")") + "</option>").join("");
-        select = '<div class="replace-row"><select data-day="' + ds + '">' + opts +
-          '</select><button class="btn replace-btn" data-day="' + ds + '">Remplacer</button></div>';
+        const chosen = planSelectValues[ds] != null ? String(planSelectValues[ds]) : "";
+        const opts = spares.map((s) => '<option value="' + s.position + '"' +
+          (String(s.position) === chosen ? " selected" : "") + ">" + esc(s.title + " (" + s.year + ")") + "</option>").join("");
+        select = '<div class="replace-row"><label class="sr-only" for="replace-' + ds + '">Suppléante pour ' + lbl.name + ' ' + lbl.date + '</label>' +
+          '<select id="replace-' + ds + '" data-day="' + ds + '">' + opts +
+          '</select><button class="btn replace-btn" type="button" data-day="' + ds + '">Remplacer</button></div>';
       }
-      html += '<div class="day-card" data-date="' + ds + '"><div class="day-head"><span class="day-name">' + lbl.name +
-        '</span><span class="day-date">' + lbl.date + '</span></div><div class="film-title">' + esc(e.title) + " (" + esc(e.year) + ")</div>" +
+      html += '<div class="day-card' + (today ? " today" : "") + '" data-date="' + ds + '"><div class="day-head"><span class="day-name">' + lbl.name +
+        '</span><span class="day-date">' + lbl.date + (today ? ' <span class="badge today-tag">aujourd\'hui</span>' : "") +
+        '</span></div><div class="film-title">' + esc(e.title) + " (" + esc(e.year) + ")</div>" +
         ficheHtml(e) + select + "</div>";
     }
     root.innerHTML = html;
     if (spares.length) {
       sparesWrap.classList.remove("hidden");
       sparesRoot.innerHTML = spares.map((s) => {
-        const pe = s.pre_exam || {};
         return '<div class="spare-card"><div class="film-title">' + esc(s.title) + " (" + esc(s.year) + ") — suppléante n°" + esc(s.position) +
           "</div>" + ficheHtml(s) + "</div>";
       }).join("");
@@ -354,6 +720,11 @@
     }
   }
 
+  $("plan").addEventListener("change", (ev) => {
+    const sel = ev.target.closest("select[data-day]");
+    if (sel) planSelectValues[sel.dataset.day] = sel.value;
+  });
+
   $("plan").addEventListener("click", async (ev) => {
     const btn = ev.target.closest(".replace-btn");
     if (!btn) return;
@@ -362,6 +733,7 @@
     if (!sel) return;
     const weekStart = ($("plan-meta").dataset.weekStart || (lastState && lastState.acquisition && lastState.acquisition.week_start));
     btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
     try {
       const res = await fetch("/api/plan/replace", {
         method: "POST",
@@ -371,6 +743,7 @@
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || ("HTTP " + res.status));
       renderState(data);
+      showToast("Film remplacé par la suppléante.", "success");
     } catch (err) {
       const card = btn.closest(".day-card");
       let note = card && card.querySelector(".replace-error");
@@ -380,16 +753,20 @@
         card.appendChild(note);
       }
       if (note) note.textContent = "Remplacement impossible : " + err.message;
+      showToast("Remplacement impossible : " + err.message, "error");
     } finally {
       btn.disabled = false;
+      btn.removeAttribute("aria-busy");
     }
   });
 
-  const NIGHT_LABELS = { success: "Publié", failed: "Échec", already_present: "Déjà dans Plex", empty: "Nuit vide", in_progress: "En cours" };
-
+  let nightsCacheKey = "";
   function renderNights(acq) {
     const list = (acq && acq.last_nights) || [];
     const root = $("last-nights");
+    const key = JSON.stringify(list);
+    if (key === nightsCacheKey) return;
+    nightsCacheKey = key;
     if (!list.length) {
       root.className = "empty-block";
       root.textContent = "Aucune nuit enregistrée pour l'instant.";
@@ -399,7 +776,8 @@
     root.innerHTML = '<div class="nights-list">' + list.map((n) => {
       const lbl = NIGHT_LABELS[n.status] || n.status;
       const title = n.title ? n.title + (n.year ? " (" + n.year + ")" : "") : "—";
-      const extra = n.delme_path && n.status === "failed" ? '<div class="fiche-line">Fichier raté conservé dans : ' + esc(n.delme_path) + "</div>" : "";
+      const extra = n.delme_path && n.status === "failed"
+        ? '<div class="fiche-line">Fichier raté conservé dans : ' + esc(n.delme_path) + "</div>" : "";
       return '<div class="night-row status-' + esc(n.status) + '"><div><span class="badge">' + esc(lbl) + "</span> " +
         '<strong>' + esc(n.night_date) + "</strong> — " + esc(title) + "</div>" +
         '<div class="fiche-line">' + esc(n.reason || "") + "</div>" + extra + "</div>";
@@ -420,7 +798,7 @@
     const audio = ln.audio || [];
     const subs = ln.subtitles || [];
     const audioTxt = audio.length
-      ? audio.map((a) => (a.language || "?") + " " + (a.channels || "?") + "ch " + (a.codec || "")).join(" · ")
+      ? audio.map((a) => (a.language || "?") + " " + (a.channels || "?") + " ch " + (a.codec || "")).join(" · ")
       : "aucune piste audio";
     const subTxt = subs.length
       ? subs.map((s) => (s.language || "?") + (s.forced ? " forcé" : "")).join(" · ")
@@ -430,33 +808,38 @@
     const buttons = [];
     cases.forEach((c) => {
       if (c.gesture && GESTURE_LABELS[c.gesture] && c.candidate) {
-        buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="' + esc(c.gesture) + '">' + esc(GESTURE_LABELS[c.gesture]) + "</button>");
+        buttons.push('<button class="btn gesture-btn" type="button" data-rk="' + esc(ln.rating_key) + '" data-gesture="' + esc(c.gesture) + '">' + esc(GESTURE_LABELS[c.gesture]) + "</button>");
       }
     });
     signals.forEach((c) => {
       if (c.gesture && GESTURE_LABELS[c.gesture] && c.candidate) {
-        buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="' + esc(c.gesture) + '">' + esc(GESTURE_LABELS[c.gesture]) + "</button>");
+        buttons.push('<button class="btn gesture-btn" type="button" data-rk="' + esc(ln.rating_key) + '" data-gesture="' + esc(c.gesture) + '">' + esc(GESTURE_LABELS[c.gesture]) + "</button>");
       }
     });
     if (ln.status === "améliorable") {
-      buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="assemble">' + esc(GESTURE_LABELS.assemble) + "</button>");
-      buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="relabel">' + esc(GESTURE_LABELS.relabel) + "</button>");
+      buttons.push('<button class="btn gesture-btn" type="button" data-rk="' + esc(ln.rating_key) + '" data-gesture="assemble">' + esc(GESTURE_LABELS.assemble) + "</button>");
+      buttons.push('<button class="btn gesture-btn" type="button" data-rk="' + esc(ln.rating_key) + '" data-gesture="relabel">' + esc(GESTURE_LABELS.relabel) + "</button>");
     }
     if (ln.status === "signalé") {
-      buttons.push('<button class="btn gesture-btn" data-rk="' + esc(ln.rating_key) + '" data-gesture="relabel">' + esc(GESTURE_LABELS.relabel) + "</button>");
+      buttons.push('<button class="btn gesture-btn" type="button" data-rk="' + esc(ln.rating_key) + '" data-gesture="relabel">' + esc(GESTURE_LABELS.relabel) + "</button>");
     }
     const resultData = ln.result || {};
-    const result = ln.result_status
-      ? '<div class="result-line ' + esc(ln.result_status) + '">' + (ln.result_status === "success" ? "✓ " : ln.result_status === "failed" ? "✗ " : "… ") + esc(ln.result_message || "") + "</div>" +
+    let result = "";
+    if (ln.result_status) {
+      const stCls = ln.result_status === "success" ? "success" : (ln.result_status === "failed" ? "failed" : "running");
+      const ic = ln.result_status === "success" ? icon("check") : (ln.result_status === "failed" ? icon("x") : icon("clock"));
+      result = '<div class="result-line ' + esc(stCls) + '">' + ic + "<span>" + esc(ln.result_message || "") + "</span></div>" +
         (ln.result_status === "failed" && resultData.delme_path
           ? '<div class="fiche-line">Fichiers et explication conservés dans : ' + esc(resultData.delme_path) + "</div>"
-          : "")
-      : "";
-    return '<div class="repair-line ' + esc(ln.status === "améliorable" ? "ameliorable" : "signale") + (ln.result_status ? " result-" + esc(ln.result_status) : "") + '">' +
+          : "");
+    }
+    return '<div class="repair-line ' + esc(ln.status === "améliorable" ? "ameliorable" : "signale") +
+      (ln.result_status ? " result-" + esc(ln.result_status) : "") + '">' +
       '<div class="repair-head"><span class="repair-title">' + esc(ln.plex_title || ln.original_title || "?") + " (" + esc(ln.year || "?") + ")</span>" +
       '<span class="badge">' + esc(ln.library || "") + " · " + esc(ln.status || "") + "</span></div>" +
       '<div class="repair-meta">' + esc(ln.local_path || ln.file_path || "") + "</div>" +
-      '<div class="repair-meta">Actuel : ' + esc(ln.width || "?") + "×" + esc(ln.height || "?") + " · " + esc(ln.bitrate_kbps || "?") + " kb/s · audio : " + esc(audioTxt) + " · sous-titres : " + esc(subTxt) + "</div>" +
+      '<div class="repair-meta">Actuel : ' + esc(ln.width || "?") + "×" + esc(ln.height || "?") + " · " + esc(ln.bitrate_kbps || "?") +
+      " kb/s · audio : " + esc(audioTxt) + " · sous-titres : " + esc(subTxt) + "</div>" +
       (cases.length ? '<ul class="case-list">' + cases.map((c) => "<li>" + esc(c.label) + "</li>").join("") + "</ul>" : "") +
       (signals.length ? '<div class="signal-title">Signalé (à toi de juger) :</div><ul class="case-list signal">' + signals.map((c) => "<li>" + esc(c.label) + "</li>").join("") + "</ul>" : "") +
       '<div class="repair-actions">' + buttons.join("") + "</div>" + result + "</div>";
@@ -478,7 +861,7 @@
 
   function updateRepairSortDirLabel() {
     const btn = $("repair-sort-dir");
-    if (btn) btn.textContent = repairSortDir === "asc" ? "▲ Croissant" : "▼ Décroissant";
+    if (btn) btn.textContent = repairSortDir === "asc" ? "Croissant" : "Décroissant";
   }
 
   function repairQueryString(offset) {
@@ -539,7 +922,8 @@
       }
     } catch (err) {
       if (seq !== repairRequestSeq) return;
-      $("repair-lines").innerHTML = '<div class="result-line failed">Chargement des films impossible : ' + esc(err.message) + "</div>";
+      $("repair-lines").innerHTML = '<div class="result-line failed">' + icon("alert") +
+        "<span>Chargement des films impossible : " + esc(err.message) + "</span></div>";
     }
   }
 
@@ -555,6 +939,7 @@
   let renamePageSize = 50;
   let renameFetchSeq = 0;
   let renameBusy = false;
+  let renameBusyRendered = null;
 
   function renameNormText(value) {
     return String(value == null ? "" : value)
@@ -669,7 +1054,8 @@
       renderRenameList();
     } catch (err) {
       if (seq !== renameFetchSeq) return;
-      $("rename-list").innerHTML = '<div class="result-line failed">Chargement des renommages impossible : ' + esc(err.message) + "</div>";
+      $("rename-list").innerHTML = '<div class="result-line failed">' + icon("alert") +
+        "<span>Chargement des renommages impossible : " + esc(err.message) + "</span></div>";
     }
   }
 
@@ -686,7 +1072,7 @@
     let mode = "idle";
     let text = "Prêt — aucun travail en cours.";
     if (active.length) {
-      const m = active.find((x) => x.status === "working") || active[0];
+      const m = pickPrimary(active);
       const label = (m.label || m.id) + (m.activity ? " — " + m.activity : "") +
         (m.progress != null ? " (" + Math.round(m.progress * 100) + " %)" : "");
       const extra = [];
@@ -706,8 +1092,8 @@
         " (détail au survol du module ou dans l'onglet Logs)";
       mode = "error";
     }
-    el.dataset.state = mode;
-    txt.textContent = text;
+    if (el.dataset.state !== mode) el.dataset.state = mode;
+    if (txt.textContent !== text) txt.textContent = text;
   }
 
   function renderRepair(repair, modules) {
@@ -754,15 +1140,15 @@
         const label = m ? ((m.label || m.id) + (m.activity ? " — " + m.activity : "") +
           (m.progress != null ? " (" + Math.round(m.progress * 100) + " %)" : "")) : "Tâche en cours";
         rstatus.className = "job-status busy";
-        rstatus.textContent = "⏳ " + label + " — les actions de renommage sont désactivées tant que ce travail n'est pas terminé.";
+        rstatus.innerHTML = icon("clock") + "<span>" + esc(label) + " — les actions de renommage sont désactivées tant que ce travail n'est pas terminé.</span>";
       } else if (renameMod && renameMod.status === "error") {
         rstatus.className = "job-status error";
-        rstatus.textContent = "✗ Dernier travail de renommage en échec : " + (renameMod.activity || "") +
-          (renameMod.error_detail ? " — " + String(renameMod.error_detail).split("\n")[0] : "");
+        rstatus.innerHTML = icon("alert") + "<span>Dernier travail de renommage en échec : " + esc(renameMod.activity || "") +
+          (renameMod.error_detail ? " — " + esc(String(renameMod.error_detail).split("\n")[0]) : "") + "</span>";
       } else {
         rstatus.className = "job-status";
-        rstatus.textContent = "✓ Prêt — " + (repair.renames_proposed || 0) + " film(s) à renommer, " +
-          (repair.renames_failed || 0) + " ligne(s) en échec (doublons à fusionner ou refusés).";
+        rstatus.innerHTML = icon("check") + "<span>Prêt — " + esc(repair.renames_proposed || 0) + " film(s) à renommer, " +
+          esc(repair.renames_failed || 0) + " ligne(s) en échec (doublons à fusionner ou refusés).</span>";
       }
     }
     const totalRenames = repair.renames_total || 0;
@@ -779,8 +1165,10 @@
       rtoolbar.classList.remove("hidden");
       if (repair.renames_stamp !== renameStamp) {
         renameStamp = repair.renames_stamp;
+        renameBusyRendered = renameBusy;
         loadRenameProposals();
-      } else {
+      } else if (renameBusyRendered !== renameBusy) {
+        renameBusyRendered = renameBusy;
         renderRenameList();
       }
     }
@@ -790,14 +1178,18 @@
     return (it.title || "?") + (it.year ? " (" + it.year + ")" : "");
   }
 
+  let repairQueueCacheKey = "";
   function renderRepairQueue(queue) {
     const el = $("repair-queue");
     if (!el) return;
+    const queueKey = JSON.stringify(queue);
+    if (queueKey === repairQueueCacheKey) return;
+    repairQueueCacheKey = queueKey;
     const running = queue.running || [];
     const pending = queue.pending || [];
     const recent = queue.recent || [];
     const active = running.length + pending.length;
-    $("repair-queue-count").textContent = active ? active + " action(s) en attente" : "file vide";
+    $("repair-queue-count").textContent = active ? active + " action(s) dans la file" : "file vide";
     if (!active && !recent.length) {
       el.innerHTML = '<div class="empty-block">File d\'attente vide. Ajoute des actions depuis l\'onglet Reprise Plex.</div>';
       return;
@@ -807,44 +1199,47 @@
       html += '<div class="queue-list">';
       running.forEach((it) => {
         const label = GESTURE_LABELS[it.gesture] || it.gesture || "?";
-        html += '<div class="queue-item running"><span class="badge">en cours</span>' +
-          '<div class="queue-main"><strong>' + esc(fmtQueueTitle(it)) + '</strong> — ' + esc(label) +
-          (it.library ? ' <span class="muted">· ' + esc(it.library) + '</span>' : '') +
-          '<div class="queue-msg">' + esc(it.message || "En cours…") + '</div></div>' +
-          '<div class="queue-side muted">' + esc(fmtTime(it.started_at)) + '</div></div>';
+        const elapsed = it.started_at
+          ? '<span class="live-elapsed" data-since="' + esc(it.started_at) + '" data-prefix="Depuis "></span> · ' : "";
+        html += '<div class="queue-item running"><span class="badge running">' + icon("clock") + "en cours</span>" +
+          '<div class="queue-main"><strong>' + esc(fmtQueueTitle(it)) + "</strong> — " + esc(label) +
+          (it.library ? ' <span class="muted">· ' + esc(it.library) + "</span>" : "") +
+          '<div class="queue-msg">' + esc(it.message || "En cours…") + "</div></div>" +
+          '<div class="queue-side muted">' + elapsed + "début " + esc(fmtTime(it.started_at)) + "</div></div>";
       });
       pending.forEach((it, idx) => {
         const label = GESTURE_LABELS[it.gesture] || it.gesture || "?";
-        html += '<div class="queue-item pending"><span class="badge">#' + (idx + 1) + '</span>' +
-          '<div class="queue-main"><strong>' + esc(fmtQueueTitle(it)) + '</strong> — ' + esc(label) +
-          (it.library ? ' <span class="muted">· ' + esc(it.library) + '</span>' : '') + '</div>' +
-          '<div class="queue-side muted">ajouté ' + esc(fmtTime(it.created_at)) + '</div>' +
+        html += '<div class="queue-item pending"><span class="badge">#' + (idx + 1) + "</span>" +
+          '<div class="queue-main"><strong>' + esc(fmtQueueTitle(it)) + "</strong> — " + esc(label) +
+          (it.library ? ' <span class="muted">· ' + esc(it.library) + "</span>" : "") + "</div>" +
+          '<div class="queue-side muted">ajouté ' + esc(fmtTime(it.created_at)) + "</div>" +
           '<button class="btn queue-remove-btn" data-id="' + esc(it.id) + '" type="button">Retirer</button></div>';
       });
-      html += '</div>';
+      html += "</div>";
     }
     if (recent.length) {
       html += '<h3 class="subhead">Terminées récemment</h3><div class="queue-list">' +
         recent.map((it) => {
           const ok = it.status === "success";
           const label = GESTURE_LABELS[it.gesture] || it.gesture || "?";
-          return '<div class="queue-item ' + (ok ? "success" : "failed") + '"><span class="badge">' + (ok ? "✓ réussi" : "✗ échoué") + '</span>' +
-            '<div class="queue-main"><strong>' + esc(fmtQueueTitle(it)) + '</strong> — ' + esc(label) +
-            (it.library ? ' <span class="muted">· ' + esc(it.library) + '</span>' : '') +
-            '<div class="queue-msg">' + esc(it.message || "") + '</div></div>' +
-            '<div class="queue-side muted">' + esc(fmtTime(it.finished_at)) + '</div></div>';
-        }).join("") + '</div>';
+          return '<div class="queue-item ' + (ok ? "success" : "failed") + '"><span class="badge ' + (ok ? "ok" : "failed") + '">' +
+            icon(ok ? "check" : "x") + (ok ? "réussi" : "échoué") + "</span>" +
+            '<div class="queue-main"><strong>' + esc(fmtQueueTitle(it)) + "</strong> — " + esc(label) +
+            (it.library ? ' <span class="muted">· ' + esc(it.library) + "</span>" : "") +
+            '<div class="queue-msg">' + esc(it.message || "") + "</div></div>" +
+            '<div class="queue-side muted">' + esc(fmtTime(it.finished_at)) + "</div></div>";
+        }).join("") + "</div>";
     }
     el.innerHTML = html;
   }
 
-  let lastState = null;
-
   function renderState(state) {
     lastState = state;
     renderModules(state.modules || [], state.groups || []);
+    renderLiveNow(state);
     renderActivity(state.modules || []);
     renderActivityBanner(state);
+    renderLiveFeed(state.events || []);
     renderIpAlert(state.ip_alert);
     renderRepairQueue((state.repair || {}).queue || {});
     renderPlan(state.acquisition || {});
@@ -854,17 +1249,55 @@
     renderRepair(state.repair || {}, state.modules || []);
     updateCatalogueRefreshFromState(state);
     $("updated-at").textContent = "Mis à jour à " + fmtTime(state.now);
+    $("updated-at").classList.remove("stale");
     $("version").textContent = "xnight-v3 " + (state.version || "");
+    updateElapsedElements();
+  }
+
+  // --- Temps écoulés & fraîcheur ---
+  function updateElapsedElements() {
+    const els = document.querySelectorAll(".live-elapsed");
+    const now = Date.now();
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i];
+      const since = el.dataset.since;
+      if (!since) { continue; }
+      const t = new Date(since).getTime();
+      if (Number.isNaN(t)) continue;
+      el.textContent = (el.dataset.prefix || "") + fmtDuration(now - t);
+    }
   }
 
   function setLiveMode(mode, text) {
     const chip = $("live-chip");
+    if (!chip) return;
+    liveMode = mode;
     chip.dataset.mode = mode;
-    $("live-text").textContent = text;
+    const txt = $("live-text");
+    if (txt.textContent !== text) txt.textContent = text;
+  }
+
+  function checkStale() {
+    updateElapsedElements();
+    if (manualPaused || !isActive()) return;
+    if (liveMode === "live" && lastSuccessAt && (Date.now() - lastSuccessAt) > (POLL_MS * 3 + 1500)) {
+      setLiveMode("stale", "Données figées — dernière maj à " + fmtClock(lastSuccessAt));
+    }
   }
 
   let logsBusy = false;
   let logsLastKey = "";
+
+  function logLineHtml(line) {
+    const p = parseLogLine(line);
+    const lvl = p.level || "info";
+    const ts = (p.date ? p.date + " " : "") + (p.time || "");
+    return '<div class="log-line log-' + esc(lvl) + '">' +
+      '<span class="log-ts">' + esc(ts) + "</span> " +
+      '<span class="log-lvl">' + esc(lvl.toUpperCase()) + "</span> " +
+      (p.logger ? '<span class="log-logger">' + esc(p.logger) + "</span> " : "") +
+      '<span class="log-msg">' + esc(p.msg) + "</span></div>";
+  }
 
   async function loadLogs() {
     if (logsBusy) return;
@@ -891,11 +1324,7 @@
       }
       const oldTop = el.scrollTop;
       const oldHeight = el.scrollHeight;
-      el.innerHTML = lines.map((line) => {
-        const m = /^\S+\s+\S+\s+(DEBUG|INFO|WARNING|ERROR|CRITICAL)\b/.exec(line);
-        const lvl = m ? m[1].toLowerCase() : "info";
-        return '<div class="log-line log-' + lvl + '">' + esc(line) + "</div>";
-      }).join("");
+      el.innerHTML = lines.map(logLineHtml).join("");
       const delta = el.scrollHeight - oldHeight;
       if (oldTop > 0 && delta > 0) el.scrollTop = oldTop + delta;
     } catch (err) {
@@ -907,6 +1336,11 @@
 
   $("logs-lines").addEventListener("change", () => { logsLastKey = ""; loadLogs(); });
   $("logs-refresh-btn").addEventListener("click", () => { logsLastKey = ""; loadLogs(); });
+  $("open-logs-btn").addEventListener("click", () => {
+    selectTab("logs");
+    const list = $("logs-list");
+    if (list) list.focus();
+  });
 
   async function refresh() {
     if (inflight || !isActive()) return;
@@ -916,37 +1350,29 @@
       if (!res.ok) throw new Error("HTTP " + res.status);
       const state = await res.json();
       consecutiveErrors = 0;
+      lastSuccessAt = Date.now();
       renderState(state);
-      setLiveMode("live", "En direct — rafraîchi à " + fmtTime(state.now));
+      setLiveMode("live", "En direct — maj " + fmtTime(state.now));
       if (activeTab === "logs") loadLogs();
     } catch (err) {
       consecutiveErrors += 1;
-      setLiveMode("error", "Serveur injoignable (" + consecutiveErrors + ")");
+      setLiveMode("error", "Serveur injoignable (" + consecutiveErrors + ")" +
+        (lastSuccessAt ? " — dernière maj " + fmtClock(lastSuccessAt) : ""));
+      $("updated-at").textContent = "Connexion perdue" + (lastSuccessAt ? " — dernière maj " + fmtClock(lastSuccessAt) : "");
+      $("updated-at").classList.add("stale");
     } finally {
       inflight = false;
     }
   }
 
   function isActive() {
-    return document.visibilityState === "visible" && document.hasFocus();
+    return document.visibilityState === "visible" && !manualPaused;
   }
 
-  function stopPolling(reason) {
-    if (pollTimer !== null) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
-    setLiveMode("paused", reason || "En pause — onglet inactif");
+  function currentPollDelay() {
+    return document.hasFocus() ? POLL_MS : SLOW_POLL_MS;
   }
 
-  function startPolling() {
-    if (!isActive()) { stopPolling(); return; }
-    stop();
-    pollTimer = setInterval(refresh, POLL_MS);
-    refresh();
-  }
-
-  // Alias interne pour éviter toute confusion avec window.stop
   function stop() {
     if (pollTimer !== null) {
       clearInterval(pollTimer);
@@ -954,14 +1380,51 @@
     }
   }
 
+  function stopPolling(reason) {
+    stop();
+    setLiveMode("paused", reason || "En pause — onglet inactif");
+  }
+
+  function startPolling() {
+    if (manualPaused) { stopPolling("En pause — clic sur Reprendre"); return; }
+    if (document.visibilityState !== "visible") {
+      stopPolling("Onglet masqué — rafraîchissement suspendu");
+      return;
+    }
+    stop();
+    pollTimer = setInterval(refresh, currentPollDelay());
+    refresh();
+  }
+
   function handleActivityChange() {
-    if (isActive()) {
-      if (pollTimer === null) startPolling();
-      else refresh();
+    if (manualPaused) {
+      stopPolling("En pause — clic sur Reprendre");
+      return;
+    }
+    if (document.visibilityState === "visible") {
+      stop();
+      pollTimer = setInterval(refresh, currentPollDelay());
+      refresh();
     } else {
-      stopPolling();
+      stopPolling("Onglet masqué — rafraîchissement suspendu");
     }
   }
+
+  function updatePauseButton() {
+    const btn = $("pause-toggle");
+    if (!btn) return;
+    btn.setAttribute("aria-pressed", manualPaused ? "true" : "false");
+    btn.classList.toggle("is-active", manualPaused);
+    $("pause-toggle-label").textContent = manualPaused ? "Reprendre" : "Pause";
+    $("pause-toggle-icon").setAttribute("href", manualPaused ? "#i-play" : "#i-pause");
+  }
+
+  $("pause-toggle").addEventListener("click", () => {
+    manualPaused = !manualPaused;
+    updatePauseButton();
+    if (manualPaused) stopPolling("En pause — rafraîchissement manuel");
+    else startPolling();
+  });
 
   async function postJson(url, body) {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
@@ -975,8 +1438,13 @@
     const el = $(containerId);
     if (!el) return;
     let note = el.querySelector(".repair-error");
-    if (!note) { note = document.createElement("div"); note.className = "result-line failed repair-error"; el.prepend(note); }
-    note.textContent = "Action impossible : " + err.message;
+    if (!note) {
+      note = document.createElement("div");
+      note.className = "result-line failed repair-error";
+      note.setAttribute("role", "alert");
+      el.prepend(note);
+    }
+    note.innerHTML = icon("alert") + "<span>Action impossible : " + esc(err.message) + "</span>";
   }
 
   ["repair-filter-name", "repair-filter-year-min", "repair-filter-year-max", "repair-filter-audio-min",
@@ -1029,8 +1497,18 @@
   updateRepairSortDirLabel();
 
   $("inspect-btn").addEventListener("click", async () => {
-    try { await postJson("/api/repair/inspect"); $("inspect-btn").disabled = true; setTimeout(refresh, 400); }
-    catch (err) { reportRepairError("repair-lines", err); }
+    const btn = $("inspect-btn");
+    btn.setAttribute("aria-busy", "true");
+    try {
+      await postJson("/api/repair/inspect");
+      btn.disabled = true;
+      showToast("Inspection Plex lancée — suivez « Ce qui se passe maintenant ».", "info");
+      setTimeout(refresh, 400);
+    } catch (err) {
+      btn.removeAttribute("aria-busy");
+      reportRepairError("repair-lines", err);
+      showToast("Inspection impossible : " + err.message, "error");
+    }
   });
   $("repair-queue").addEventListener("click", async (ev) => {
     const btn = ev.target.closest(".queue-remove-btn");
@@ -1039,10 +1517,12 @@
     try {
       const data = await postJson("/api/repair/queue/remove", { id: Number(btn.dataset.id) });
       if (data.queue) renderRepairQueue(data.queue);
+      showToast("Action retirée de la file.", "info");
       setTimeout(refresh, 200);
       loadRepairLines();
     } catch (err) {
       reportRepairError("repair-queue", err);
+      showToast("Retrait impossible : " + err.message, "error");
       btn.disabled = false;
     }
   });
@@ -1050,14 +1530,18 @@
     const btn = ev.target.closest(".gesture-btn");
     if (!btn) return;
     btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
     try {
       await postJson("/api/repair/queue/add", { rating_key: btn.dataset.rk, gesture: btn.dataset.gesture });
       btn.dataset.done = "1";
-      btn.textContent = "Ajouté à la file ✓";
+      btn.innerHTML = icon("check") + "Ajouté à la file";
+      showToast("Action ajoutée à la file d'attente des réparations.", "success");
       setTimeout(refresh, 300);
     } catch (err) {
       reportRepairError("repair-lines", err);
+      showToast("Ajout impossible : " + err.message, "error");
       btn.disabled = false;
+      btn.removeAttribute("aria-busy");
     }
   });
   $("rename-prepare-btn").addEventListener("click", async () => {
@@ -1065,15 +1549,19 @@
       renameSelected.clear();
       await postJson("/api/repair/renames/prepare");
       $("rename-prepare-btn").disabled = true;
+      showToast("Préparation des renommages lancée.", "info");
       setTimeout(refresh, 400);
-    } catch (err) { reportRepairError("rename-list", err); }
+    } catch (err) {
+      reportRepairError("rename-list", err);
+      showToast("Préparation impossible : " + err.message, "error");
+    }
   });
   $("rename-list").addEventListener("click", async (ev) => {
     const btn = ev.target.closest(".rename-apply-btn");
     if (btn) {
       btn.disabled = true;
       try { await postJson("/api/repair/renames/apply", { rating_key: btn.dataset.rk }); setTimeout(refresh, 400); }
-      catch (err) { reportRepairError("rename-list", err); btn.disabled = false; }
+      catch (err) { reportRepairError("rename-list", err); showToast("Renommage impossible : " + err.message, "error"); btn.disabled = false; }
       return;
     }
     const mergeBtn = ev.target.closest(".rename-merge-btn");
@@ -1084,6 +1572,7 @@
         setTimeout(refresh, 400);
       } catch (err) {
         reportRepairError("rename-list", err);
+        showToast("Fusion impossible : " + err.message, "error");
         mergeBtn.disabled = false;
       }
     }
@@ -1126,9 +1615,11 @@
     $("rename-apply-selected").disabled = true;
     try {
       await postJson("/api/repair/renames/apply", { rating_keys: keys });
+      showToast("Renommage de " + keys.length + " film(s) lancé.", "info");
       setTimeout(refresh, 400);
     } catch (err) {
       reportRepairError("rename-list", err);
+      showToast("Renommage impossible : " + err.message, "error");
       renderRenameList();
     }
   });
@@ -1139,9 +1630,11 @@
     $("rename-merge-selected").disabled = true;
     try {
       await postJson("/api/repair/renames/merge-duplicates", { rating_keys: keys });
+      showToast("Fusion de " + keys.length + " doublon(s) lancée.", "info");
       setTimeout(refresh, 400);
     } catch (err) {
       reportRepairError("rename-list", err);
+      showToast("Fusion impossible : " + err.message, "error");
       renderRenameList();
     }
   });
@@ -1153,11 +1646,12 @@
   function updateCatalogueRefreshFromState(state) {
     if (!CAT.refreshing) return;
     const btn = $("catalog-refresh-btn");
+    const label = $("catalog-refresh-label");
     const mod = (state.modules || []).find((m) => m.id === "catalogue");
     const st = mod ? mod.status : "idle";
     if (st === "working" || st === "waiting") {
       CAT.sawWorking = true;
-      btn.textContent = "Mise à jour en cours…";
+      if (label) label.textContent = "Mise à jour en cours…";
       $("catalog-message").textContent = (mod && mod.activity) || "Mise à jour du catalogue…";
       return;
     }
@@ -1165,7 +1659,7 @@
       CAT.refreshing = false;
       CAT.sawWorking = false;
       btn.disabled = false;
-      btn.textContent = "Forcer la mise à jour";
+      if (label) label.textContent = "Forcer la mise à jour";
       if (st === "error") {
         $("catalog-message").textContent = "Mise à jour du catalogue en échec — réessaie plus tard.";
       } else {
@@ -1187,7 +1681,11 @@
 
   $("ip-alert").addEventListener("click", async (ev) => {
     if (!ev.target.closest("#ip-ack-btn")) return;
-    try { const data = await postJson("/api/ip/ack"); renderState(data); } catch (err) { /* silencieux */ }
+    try {
+      const data = await postJson("/api/ip/ack");
+      renderState(data);
+      showToast("Alerte IP acquittée.", "success");
+    } catch (err) { showToast("Acquittement impossible : " + err.message, "error"); }
   });
 
   async function searchWishes() {
@@ -1208,7 +1706,7 @@
           '<a class="tmdb-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-title="' + esc((r.title || r.original_title || "") + " (" + year + ")") +
           '" data-poster="' + esc(r.poster_path || "") + '" data-overview="' + esc(r.overview || "") + '">' + esc(r.title || r.original_title) + " (" + esc(year) + ")</a>" +
           '<div class="meta">' + (r.vote_average != null ? "TMDB " + Number(r.vote_average).toFixed(1) + "/10 (" + Number(r.vote_count || 0) + " votes)" : "") + "</div></div>" +
-          '<button class="btn wish-add-btn" data-id="' + esc(r.id) + '">Demander</button></div>';
+          '<button class="btn wish-add-btn" type="button" data-id="' + esc(r.id) + '">Demander</button></div>';
       }).join("");
     } catch (err) { root.innerHTML = '<p class="muted">Recherche impossible : ' + esc(err.message) + "</p>"; }
   }
@@ -1250,13 +1748,25 @@
       $("wish-results").innerHTML = "";
       $("wish-search-input").value = "";
       renderState(data);
-    } catch (err) { btn.disabled = false; $("wish-results").insertAdjacentHTML("beforeend", '<p class="muted">' + esc(err.message) + "</p>"); }
+      showToast("Souhait ajouté.", "success");
+    } catch (err) {
+      btn.disabled = false;
+      $("wish-results").insertAdjacentHTML("beforeend", '<p class="muted">' + esc(err.message) + "</p>");
+      showToast("Souhait impossible : " + err.message, "error");
+    }
   });
   $("wishes-list").addEventListener("click", async (ev) => {
     const btn = ev.target.closest(".wish-cancel-btn");
     if (!btn) return;
     btn.disabled = true;
-    try { const data = await postJson("/api/wishes/cancel", { wish_id: Number(btn.dataset.id) }); renderState(data); } catch (err) { btn.disabled = false; }
+    try {
+      const data = await postJson("/api/wishes/cancel", { wish_id: Number(btn.dataset.id) });
+      renderState(data);
+      showToast("Souhait annulé.", "info");
+    } catch (err) {
+      btn.disabled = false;
+      showToast("Annulation impossible : " + err.message, "error");
+    }
   });
 
   async function loadCatalogue(force) {
@@ -1359,6 +1869,9 @@
       const old = th.querySelector(".sens"); if (old) old.remove();
       if (idx === CAT.tri.col) {
         const s = document.createElement("span"); s.className = "sens"; s.textContent = CAT.tri.dir === 1 ? " ▲" : " ▼"; th.appendChild(s);
+        th.setAttribute("aria-sort", CAT.tri.dir === 1 ? "ascending" : "descending");
+      } else {
+        th.setAttribute("aria-sort", "none");
       }
     });
   }
@@ -1392,20 +1905,23 @@
   });
   $("catalog-refresh-btn").addEventListener("click", async () => {
     const btn = $("catalog-refresh-btn");
+    const label = $("catalog-refresh-label");
     btn.disabled = true;
-    btn.textContent = "Mise à jour demandée…";
+    if (label) label.textContent = "Mise à jour demandée…";
     CAT.refreshing = true;
     CAT.sawWorking = false;
     CAT.refreshStartedAt = Date.now();
     try {
       await postJson("/api/catalogue/refresh");
       $("catalog-message").textContent = "Mise à jour du catalogue demandée…";
+      showToast("Mise à jour du catalogue lancée.", "info");
       setTimeout(refresh, 400);
     } catch (err) {
       CAT.refreshing = false;
       btn.disabled = false;
-      btn.textContent = "Forcer la mise à jour";
+      if (label) label.textContent = "Forcer la mise à jour";
       $("catalog-message").textContent = "Mise à jour impossible : " + err.message;
+      showToast("Mise à jour impossible : " + err.message, "error");
     }
   });
 
@@ -1432,7 +1948,7 @@
     menu.style.top = Math.min(ev.clientY, window.innerHeight - 100) + "px";
   });
   document.addEventListener("click", (ev) => { if (!ev.target.closest("#catalog-menu")) $("catalog-menu").classList.add("hidden"); });
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") $("catalog-menu").classList.add("hidden"); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { $("catalog-menu").classList.add("hidden"); hideModuleTooltip(); } });
   window.addEventListener("scroll", () => $("catalog-menu").classList.add("hidden"), true);
   window.addEventListener("resize", () => $("catalog-menu").classList.add("hidden"));
 
@@ -1444,6 +1960,7 @@
     if (action === "copy") {
       const ok = await copierTexte(cible.url);
       $("catalog-message").textContent = ok ? "Adresse copiée (flux #" + cible.id + ")." : "Copie automatique impossible — adresse du flux #" + cible.id + " : " + cible.url;
+      showToast(ok ? "Adresse du flux copiée." : "Copie automatique impossible.", ok ? "success" : "warning");
       return;
     }
     if (action === "force") {
@@ -1460,20 +1977,32 @@
       $("catalog-message").textContent = "Forçage du flux #" + cible.id + " demandé…";
       try {
         const data = await postJson("/api/force", { stream_id: String(cible.id) });
-        $("catalog-message").textContent = "Téléchargement forcé lancé (flux #" + cible.id + ") — suivez le schéma vivant.";
+        $("catalog-message").textContent = "Téléchargement forcé lancé (flux #" + cible.id + ") — suivez « Ce qui se passe maintenant ».";
         renderState(data);
-      } catch (err) { $("catalog-message").textContent = "Forçage impossible : " + err.message; }
+        showToast("Téléchargement forcé lancé.", "success");
+      } catch (err) {
+        $("catalog-message").textContent = "Forçage impossible : " + err.message;
+        showToast("Forçage impossible : " + err.message, "error");
+      }
     }
   });
 
   document.addEventListener("visibilitychange", handleActivityChange);
   window.addEventListener("focus", handleActivityChange);
-  window.addEventListener("blur", () => { hideModuleTooltip(); stopPolling("En pause — fenêtre sans focus"); });
+  window.addEventListener("blur", () => {
+    hideModuleTooltip();
+    if (manualPaused) return;
+    if (document.visibilityState === "visible") {
+      stop();
+      pollTimer = setInterval(refresh, currentPollDelay());
+    }
+  });
   window.addEventListener("scroll", hideModuleTooltip, true);
   window.addEventListener("resize", hideModuleTooltip);
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") hideModuleTooltip(); });
   window.addEventListener("beforeunload", stop);
+  setInterval(checkStale, 1000);
 
   // État initial : on démarre seulement si la page est active
+  updatePauseButton();
   startPolling();
 })();

@@ -5,7 +5,7 @@
 ```
 Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/web.py)
                                                    │  GET /  /static  /api/state  /healthz
-                                                   │  polling 3 s si onglet visible + focus
+                                                   │  polling 3 s visible+focus / 12 s sans focus / pause
                                                    ▼
                                          SQLite <STATE_DIR>/state.db
                                                    ▲
@@ -66,12 +66,12 @@ Navigateur (réseau local)  ── HTTP :8080 ──►  Serveur FastAPI (app/we
 | Table | Contenu |
 | --- | --- |
 | `meta` | `schema_version` et métadonnées simples |
-| `modules` | État vivant des 16 modules : `status` ∈ `idle`, `working`, `waiting`, `error`, `activity`, `progress` (0–1), `error_detail` (raison, étape, dossier delme d'un échec ; effacé au retour à `idle`), `updated_at` (UTC) |
+| `modules` | État vivant des 16 modules : `status` ∈ `idle`, `working`, `waiting`, `error`, `activity`, `progress` (0–1), `error_detail` (raison, étape, dossier delme d'un échec ; effacé au retour à `idle`), `started_at` (début de l'activité courante, conservé tant que le module reste actif, effacé à `idle` — schéma v8), `updated_at` (UTC) |
 | `ip_events` | Changements d'IPv4 publique : `old_ip`, `new_ip`, `detected_at`, `acknowledged_at` |
 
 Endpoints logs : `GET /api/logs?lines=500` (lignes des plus récentes aux plus anciennes, remasquées par `config.redact`). Onglet Logs : polling toutes les 3 s quand l'onglet est actif et visible (`refresh()`), sélecteur 200/500/1000/2000 lignes, bouton « Rafraîchir », coloration `WARNING`/`ERROR`/`CRITICAL`.
 
-Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`, migrée avec `original_language` en v3), `plan_rejects`. Étape 3 (schéma v3) : `night_runs` (une ligne par date : statut `in_progress`/`success`/`failed`/`already_present`/`empty`, étape, raison, chemins publié/delme, `work_json` pour la reprise). Étape 4 (schéma v4) : `plex_item_cache` (métadonnées détaillées Plex par ratingKey + updatedAt), `repair_runs`, `repair_lines` (une ligne par film améliorable ou signalé, cases/signaux/panel_match JSON, résultat du geste), `rename_proposals` (aperçu ancien → nouveau, statut). Étape 5 (schéma v5) : `wishes` (souhaits TMDB, statut actif/planifié/déjà dans Plex/annulé, raison datée) ; les forçages réutilisent `night_runs` avec une clé `force-…` ; `ip_events` (déjà en v1) + `meta.public_ip` / `ip_daily_date`. Endpoints : `GET /api/wishes/search`, `POST /api/wishes`, `POST /api/wishes/cancel`, `GET /api/catalog/search`, `GET /api/panel/status`, `POST /api/force`, `POST /api/ip/ack`. Ordonnanceur : vérification IP quotidienne à `IP_CHECK_TIME` et avant plan/nuit. Schéma v6 : colonne `modules.error_detail` (migration `ALTER TABLE` automatique). Schéma v7 : table `repair_queue` (file d'attente FIFO des gestes de reprise, statuts `pending`/`running`/`success`/`failed`, `delme_path`) ; worker `app/repair_queue.py` lancé dans `__main__.py`, endpoints `POST /api/repair/queue/add`, `POST /api/repair/queue/remove`, `GET /api/repair/queue`.
+Tables de l'étape 2 (schéma v2) : `catalog_meta`, `catalog_categories`, `catalog_streams` (129 184 lignes mesures), `tmdb_cache`, `plan_runs`, `plan_entries` (plan + suppléantes, fiche JSON `pre_exam`, migrée avec `original_language` en v3), `plan_rejects`. Étape 3 (schéma v3) : `night_runs` (une ligne par date : statut `in_progress`/`success`/`failed`/`already_present`/`empty`, étape, raison, chemins publié/delme, `work_json` pour la reprise). Étape 4 (schéma v4) : `plex_item_cache` (métadonnées détaillées Plex par ratingKey + updatedAt), `repair_runs`, `repair_lines` (une ligne par film améliorable ou signalé, cases/signaux/panel_match JSON, résultat du geste), `rename_proposals` (aperçu ancien → nouveau, statut). Étape 5 (schéma v5) : `wishes` (souhaits TMDB, statut actif/planifié/déjà dans Plex/annulé, raison datée) ; les forçages réutilisent `night_runs` avec une clé `force-…` ; `ip_events` (déjà en v1) + `meta.public_ip` / `ip_daily_date`. Endpoints : `GET /api/wishes/search`, `POST /api/wishes`, `POST /api/wishes/cancel`, `GET /api/catalog/search`, `GET /api/panel/status`, `POST /api/force`, `POST /api/ip/ack`. Ordonnanceur : vérification IP quotidienne à `IP_CHECK_TIME` et avant plan/nuit. Schéma v6 : colonne `modules.error_detail` (migration `ALTER TABLE` automatique). Schéma v7 : table `repair_queue` (file d'attente FIFO des gestes de reprise, statuts `pending`/`running`/`success`/`failed`, `delme_path`) ; worker `app/repair_queue.py` lancé dans `__main__.py`, endpoints `POST /api/repair/queue/add`, `POST /api/repair/queue/remove`, `GET /api/repair/queue`. Schéma v8 : colonne `modules.started_at` (migration `ALTER TABLE` automatique). `/api/state` expose aussi `acquisition.active_run` (dernière nuit/forçage `in_progress` : titre, année, étape, étapes terminées, début, mode forcé) et `events` (10 dernières lignes du journal, secrets remasqués) pour le centre de contrôle temps réel du dashboard.
 
 ### Reprise Plex (étape 4)
 
@@ -99,13 +99,16 @@ Les assets `/static/*` sont servis avec `Cache-Control: no-store` et `index.html
 
 ### Schéma vivant
 
-Le dashboard reçoit `/api/state` et affiche les modules groupés (`Pilotage`, `Plan du dimanche`, `Chaîne de nuit`, `Reprise Plex`). Un carré s'illumine (`.status-working`, pulsation) quand la brique correspondante a écrit `working` dans la table `modules` ; `waiting` (bleu) = en attente (ex. verrou, plan), `error` (rouge) = échec, `idle` = repos. Le navigateur ne mesure rien lui-même. Au survol (ou au focus clavier) d'une étape, une infobulle (`#module-tooltip`) décrit ce qu'elle fait avec des exemples, comment le logiciel y arrive (déclencheur et étapes précédentes), l'activité en cours et, en `error`, le détail persistent (`error_detail`) et une piste de correction.
+Le dashboard reçoit `/api/state` et affiche les modules groupés (`Pilotage`, `Plan du dimanche`, `Chaîne de nuit`, `Reprise Plex`). Un carré s'illumine (`.status-working`, pulsation) quand la brique correspondante a écrit `working` dans la table `modules` ; `waiting` (bleu) = en attente (ex. verrou, plan), `error` (rouge) = échec, `idle` = repos. Le navigateur ne mesure rien lui-même. Au survol (ou au focus clavier) d'une étape, une infobulle (`#module-tooltip`) décrit ce qu'elle fait avec des exemples, comment le logiciel y arrive (déclencheur et étapes précédentes), l'activité en cours, le temps actif depuis `started_at` et, en `error`, le détail persisté (`error_detail`) et une piste de correction.
+
+Le centre de contrôle « Ce qui se passe maintenant » (haut de l'onglet Acquisition) montre le module principal réellement actif (choisi par priorité métier), son activité, sa barre de progression, le temps écoulé défilant à la seconde, le pipeline des étapes de la nuit/du forçage en cours (`acquisition.active_run`), les autres modules actifs et le journal en direct (`events`, 10 dernières lignes). Voir [UI-AUDIT.md](UI-AUDIT.md).
 
 ## Fraîcheur du dashboard
 
-- Polling `GET /api/state` toutes les **3 s**, **uniquement** si `document.visibilityState === "visible"` **et** `document.hasFocus()`.
-- `visibilitychange`, `focus` : reprise immédiate + rafraîchissement instantané ; `blur` : arrêt du polling.
-- La page affiche l'heure de dernière mise à jour et « En pause — onglet inactif » quand le polling est arrêté.
+- Polling `GET /api/state` toutes les **3 s** quand l'onglet est visible (`document.visibilityState === "visible"`) et la fenêtre a le focus (`document.hasFocus()`), **ralenti à 12 s** si l'onglet reste visible mais que la fenêtre perd le focus, **arrêté** si l'onglet est masqué.
+- `visibilitychange`, `focus` : reprise immédiate + rafraîchissement instantané ; `blur` : passage au rythme ralenti.
+- Bouton **Pause/Reprendre** : fige ou relance le rafraîchissement manuellement.
+- La puce « En direct » affiche l'heure de dernière mise à jour ; sans réponse serveur ou si les données ont plus de ~10 s, elle passe à « Données figées » ou « Serveur injoignable » avec la dernière heure connue.
 - Fermer le navigateur n'arrête aucun travail : le serveur et le chef d'orchestre poursuivent ; rouvrir la page relit l'état.
 
 ## Sécurité

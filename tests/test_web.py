@@ -63,6 +63,35 @@ def test_api_state_exposes_modules_but_no_secret(tmp_path: Path):
         assert secret not in body and secret not in body2
 
 
+def test_state_exposes_live_events_and_active_run(tmp_path: Path):
+    from app.night_store import create_night_run, update_night_run
+    client = make_client(tmp_path)
+    state_dir = tmp_path / "state"
+    log_path = state_dir / "logs" / "xnight.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.write_text(
+        "2026-12-31 10:00:00,000 INFO xnight.night — étape probe terminée plex-secret-abcdef\n",
+        encoding="utf-8",
+    )
+    entry = {"title": "Film Test", "year": 2024, "stream_id": "42"}
+    create_night_run(state_dir, "2026-12-31", entry, "2026-12-28", status="in_progress", step="debut")
+    update_night_run(state_dir, "2026-12-31", step="probe",
+                     work={"entry": entry, "steps": {"plex_check": "x", "prepare": "x", "probe": "x"},
+                           "force_language": False})
+    set_module_status(state_dir, "telechargement", "working", "Téléchargement — Film Test", 0.5)
+    res = client.get("/api/state")
+    assert res.status_code == 200
+    state = res.json()
+    run = state["acquisition"]["active_run"]
+    assert run["title"] == "Film Test" and run["step"] == "probe"
+    assert run["steps_done"] == ["plex_check", "prepare", "probe"]
+    assert run["forced"] is False
+    assert any("étape probe terminée" in line for line in state["events"])
+    assert "plex-secret-abcdef" not in res.text
+    mod = {m["id"]: m for m in state["modules"]}["telechargement"]
+    assert mod["started_at"]
+
+
 def test_healthz(tmp_path: Path):
     client = make_client(tmp_path)
     res = client.get("/healthz")

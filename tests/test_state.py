@@ -35,6 +35,25 @@ def test_module_status_survives_reconnection(tmp_path: Path):
     assert m["updated_at"]
 
 
+def test_active_started_at_is_preserved_while_active_and_cleared_on_idle(tmp_path: Path):
+    from app.db import connect
+    init_db(tmp_path)
+    set_module_status(tmp_path, "telechargement", "working", "Début", 0.1)
+    first = {m["id"]: m for m in get_modules(tmp_path)}["telechargement"]["started_at"]
+    assert first
+    with connect(tmp_path) as conn:
+        conn.execute("UPDATE modules SET started_at=? WHERE id='telechargement'",
+                     ("2020-01-01T00:00:00+00:00",))
+        conn.commit()
+    set_module_status(tmp_path, "telechargement", "working", "Suite", 0.4)
+    m = {x["id"]: x for x in get_modules(tmp_path)}["telechargement"]
+    assert m["started_at"] == "2020-01-01T00:00:00+00:00"
+    set_module_status(tmp_path, "telechargement", "waiting", "Pause")
+    assert {x["id"]: x for x in get_modules(tmp_path)}["telechargement"]["started_at"] == "2020-01-01T00:00:00+00:00"
+    set_module_status(tmp_path, "telechargement", "idle")
+    assert {x["id"]: x for x in get_modules(tmp_path)}["telechargement"]["started_at"] is None
+
+
 def test_invalid_module_or_status_is_rejected(tmp_path: Path):
     init_db(tmp_path)
     with pytest.raises(DatabaseError):

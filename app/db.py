@@ -11,7 +11,7 @@ from .architecture import MODULE_BY_ID, MODULE_IDS, VALID_STATUSES
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS modules (
     activity TEXT,
     progress REAL,
     error_detail TEXT,
+    started_at TEXT,
     updated_at TEXT NOT NULL
 );
 
@@ -287,6 +288,8 @@ def init_db(state_dir: Path, modules: tuple | list | None = None) -> None:
         mcols = {r["name"] for r in conn.execute("PRAGMA table_info(modules)").fetchall()}
         if "error_detail" not in mcols:
             conn.execute("ALTER TABLE modules ADD COLUMN error_detail TEXT")
+        if "started_at" not in mcols:
+            conn.execute("ALTER TABLE modules ADD COLUMN started_at TEXT")
         conn.execute(
             "INSERT INTO meta(key, value) VALUES('schema_version', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -316,7 +319,7 @@ def reset_transient_modules(state_dir) -> int:
         if rows:
             conn.execute(
                 "UPDATE modules SET status='idle', activity=NULL, progress=NULL, error_detail=NULL, "
-                "updated_at=? WHERE status IN ('working','waiting')", (utc_now(),))
+                "started_at=NULL, updated_at=? WHERE status IN ('working','waiting')", (utc_now(),))
             conn.commit()
     return len(rows)
 
@@ -336,15 +339,32 @@ def set_module_status(
     if progress is not None:
         progress = max(0.0, min(1.0, float(progress)))
     detail = (error_detail or activity) if status == "error" else None
+    now = utc_now()
     with connect(state_dir) as conn:
-        cur = conn.execute(
-            """
-            UPDATE modules
-               SET status = ?, activity = ?, progress = ?, error_detail = ?, updated_at = ?
-             WHERE id = ?
-            """,
-            (status, activity, progress, detail, utc_now(), module_id),
-        )
+        if status in ("working", "waiting"):
+            # Conserve l'heure de début tant que le module reste actif ; sinon la fixe maintenant.
+            cur = conn.execute(
+                """
+                UPDATE modules
+                   SET status = ?, activity = ?, progress = ?, error_detail = ?, updated_at = ?,
+                       started_at = CASE
+                           WHEN status IN ('working','waiting') AND started_at IS NOT NULL THEN started_at
+                           ELSE ?
+                       END
+                 WHERE id = ?
+                """,
+                (status, activity, progress, detail, now, now, module_id),
+            )
+        else:
+            cur = conn.execute(
+                """
+                UPDATE modules
+                   SET status = ?, activity = ?, progress = ?, error_detail = ?, updated_at = ?,
+                       started_at = NULL
+                 WHERE id = ?
+                """,
+                (status, activity, progress, detail, now, module_id),
+            )
         if cur.rowcount == 0:
             raise DatabaseError(f"module absent de la base : {module_id}")
         conn.commit()
@@ -354,7 +374,8 @@ def reset_modules(state_dir: Path) -> None:
     """Remet tous les modules à l'état repos (utilisé au démarrage / en test)."""
     with connect(state_dir) as conn:
         conn.execute(
-            "UPDATE modules SET status='idle', activity=NULL, progress=NULL, error_detail=NULL, updated_at=?",
+            "UPDATE modules SET status='idle', activity=NULL, progress=NULL, error_detail=NULL, "
+            "started_at=NULL, updated_at=?",
             (utc_now(),),
         )
         conn.commit()
@@ -363,8 +384,8 @@ def reset_modules(state_dir: Path) -> None:
 def get_modules(state_dir: Path) -> list[dict[str, Any]]:
     with connect(state_dir) as conn:
         rows = conn.execute(
-            "SELECT id, label, group_name, sort_order, status, activity, progress, error_detail, updated_at "
-            "FROM modules ORDER BY sort_order"
+            "SELECT id, label, group_name, sort_order, status, activity, progress, error_detail, "
+            "started_at, updated_at FROM modules ORDER BY sort_order"
         ).fetchall()
     modules = []
     for row in rows:
