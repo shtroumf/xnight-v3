@@ -9,7 +9,7 @@ Dashboard local (réseau maison uniquement) et chaîne nocturne qui **enrichit l
 | État | actif |
 | Phase | 5.0 — étapes 0 à 5 livrées (socle, plan du dimanche, nuit, reprise Plex, souhaits/forçage/IP) |
 | Prochaine étape | Recette complète sur l'Unraid (premier dimanche réel) puis roadmap différée (sous-titres externes, TV en direct partagée, `.avi`) |
-| Mise à jour | 2026-12-29 |
+| Mise à jour | 2026-12-31 |
 
 ## Ce que fait le projet
 
@@ -210,6 +210,16 @@ Sans variables d'environnement, l'application utilise `./var/state`, `./var/work
 $env:XNIGHT_TEST_STREAM_URL = "<url du flux>"
 .\.venv\Scripts\python.exe scripts\measure_panel.py --output docs\test-report.json
 ```
+
+### Skills UI/UX Pro Max (OpenCode)
+
+Le projet embarque les skills UI/UX Pro Max dans `.opencode/skills/` (orchestrateur `ui-ux-pro-max` + 6 sous-skills : `banner-design`, `brand`, `design`, `design-system`, `slides`, `ui-styling`), chargés par OpenCode pour les travaux d'interface. Pour les réinstaller / mettre à jour depuis le dépôt amont (aucune dépendance Node.js, Python standard uniquement) :
+
+```powershell
+.\.venv\Scripts\python.exe scripts\update_ui_ux_pro_max.py
+```
+
+Le script ne remplace que ces 7 dossiers et laisse les autres skills de `.opencode/skills/` intacts.
 
 ## Documentation
 
